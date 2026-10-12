@@ -108,6 +108,7 @@ fn load_music(path: &str)
             }
         };
     };
+    // TODO: Write the return of the function
     println!("{}", full_audio.len());
 }
 
