@@ -35,7 +35,6 @@ pub fn load_music(path: &str) -> RawAudio {
     if let Some(os_ext) = Path::new(path).extension() {
         if let Some(ext) = os_ext.to_str() {
             hint.with_extension(ext);
-            println!("{ext}");
         }
     }
 
