@@ -21,12 +21,22 @@ pub fn play(audio: RawAudio) {
     
     // B4: build_output_stream, callback consumindo os samples
     let config = supported_config.into();
+    let mut pos: usize = 0;
+    let samples = audio.samples;
     let stream = device.build_output_stream(
         config,
-        |data: &mut [f32], _:  &cpal::OutputCallbackInfo| {
-            for sample in data.iter_mut()
+        move |data: &mut [f32], _:  &cpal::OutputCallbackInfo| {
+            for out in data.iter_mut()
             {
-                *sample = 0.0
+                match samples.get(pos) {
+                    Some(&s) => {
+                        *out = s;
+                        pos += 1;
+                    }
+                    None => {
+                        *out = 0.0
+                    }
+                }
             }
         }, 
         |err| eprintln!("[ERR] error while streaming: {err}"),
@@ -34,5 +44,5 @@ pub fn play(audio: RawAudio) {
     ).expect("[ERR] failed to build stream object");
     stream.play().expect("[ERR] unable to play stream");
     // giving a break after playing stream
-    std::thread::sleep(std::time::Duration::from_secs(3));
+    // std::thread::sleep(std::time::Duration::from_secs(3));
 }
