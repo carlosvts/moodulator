@@ -1,6 +1,8 @@
 // src/player.rs
 use crate::decoder::{load_music, RawAudio};
 use cpal::{SampleFormat::F32, traits::{DeviceTrait, HostTrait, StreamTrait}};
+use std::thread;
+use std::sync::mpsc::channel;
 
 pub fn play_file(path: &str) {
     let audio = load_music(path);
@@ -23,6 +25,9 @@ pub fn play(audio: RawAudio) {
     let config = supported_config.into();
     let mut pos: usize = 0;
     let samples = audio.samples;
+
+    let (sender, receiver) = channel();
+    let mut notified = false;
     let stream = device.build_output_stream(
         config,
         move |data: &mut [f32], _:  &cpal::OutputCallbackInfo| {
@@ -34,7 +39,8 @@ pub fn play(audio: RawAudio) {
                         pos += 1;
                     }
                     None => {
-                        *out = 0.0
+                        *out = 0.0;
+                        if !notified { sender.send(()).unwrap(); notified = true; }
                     }
                 }
             }
@@ -43,6 +49,5 @@ pub fn play(audio: RawAudio) {
         None,
     ).expect("[ERR] failed to build stream object");
     stream.play().expect("[ERR] unable to play stream");
-    // giving a break after playing stream
-    // std::thread::sleep(std::time::Duration::from_secs(3));
+    receiver.recv().expect("[ERR] audio thread closed unexpectedly");
 }
