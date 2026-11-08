@@ -1,34 +1,64 @@
-use moodulator::player::play_file_with_speed;
-use moodulator::stretch::Speed;
+use moodulator::player::Player;
 use std::env;
-use std::thread;
-use std::time::Duration;
+use std::error::Error;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 // Uso: cargo run --release --example speed_sweep <arquivo>
-// Fase 1: alterna 1.0 -> 1.5 -> 0.75 -> 1.0 a cada 2 s (SC-003).
-// Fase 2: muda a velocidade 30x por segundo por 30 s, como um loop de webcam (SC-004).
-fn main() {
+//
+// O loop roda no main, como um loop de visão a 30 Hz: sem threads (US1).
+// Fase 1: alterna 1.0 -> 1.5 -> 0.75 a cada 2 s (SC-003).
+// Fase 2: muda a velocidade a cada frame por 30 s (SC-001, SC-004).
+fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().collect();
-    let path = args.get(1).expect("[ERR] no path for music file");
+    let path = args.get(1).ok_or("usage: speed_sweep <file>")?;
 
-    let speed = Speed::new(1.0);
-    let control = speed.clone();
-    thread::spawn(move || {
-        for v in [1.0, 1.5, 0.75, 1.0, 1.5, 0.75, 1.0] {
-            println!("[INFO] speed -> {v}x");
-            control.set(v);
-            thread::sleep(Duration::from_secs(2));
-        }
-        println!("[INFO] 30 Hz phase");
-        for frame in 0..(30 * 30) {
-            // Oscila suavemente entre 0.75x e 1.25x, um valor novo por "frame".
-            let t = frame as f32 / 30.0;
-            control.set(1.0 + 0.25 * (t * 0.5).sin());
-            thread::sleep(Duration::from_millis(33));
-        }
-        control.set(1.0);
-        println!("[INFO] back to 1.0x");
-    });
+    let player = Player::open(path)?;
+    player.play();
 
-    play_file_with_speed(path, speed);
+    let frame = Duration::from_millis(33);
+    let mut worst = Duration::ZERO;
+    let start = Instant::now();
+
+    for i in 0..(44 * 30) {
+        let t = i as f32 / 30.0;
+        let speed = if t < 14.0 {
+            [1.0, 1.5, 0.75][(t / 2.0) as usize % 3]
+        } else {
+            1.0 + 0.25 * (t * 0.5).sin()
+        };
+
+        // Mede quanto as chamadas da API demoram (TIM-003: <= 1 ms).
+        let before = Instant::now();
+        player.set_speed(speed);
+        let status = player.status();
+        worst = worst.max(before.elapsed());
+
+        if i % 30 == 0 {
+            println!(
+                "[{:5.1}s] speed {:.2} -> {:.2} | pos {:5.1}/{:.1}s | buffer {} frames | latency {:?} ms",
+                start.elapsed().as_secs_f32(),
+                status.speed_target,
+                status.speed,
+                status.position,
+                status.duration,
+                status.buffer_frames,
+                status.latency_ms,
+            );
+        }
+        if status.state.is_terminal() {
+            break;
+        }
+        sleep(frame);
+    }
+
+    player.stop();
+    player.wait();
+    let s = player.status();
+    println!("[INFO] worst API call: {worst:?}");
+    println!(
+        "[INFO] buffer {} frames, latency {:?} ms, stream errors {}",
+        s.buffer_frames, s.latency_ms, s.stream_errors
+    );
+    Ok(())
 }

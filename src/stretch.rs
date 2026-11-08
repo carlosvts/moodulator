@@ -1,7 +1,7 @@
 // src/stretch.rs
 //! Time-stretch (mudar a velocidade sem mudar o tom) por WSOLA.
 //!
-//! Spec: specs/001-realtime-time-stretch. Decisões: D-10, D-11, D-13, D-14.
+//! Spec: specs/001-realtime-time-stretch e 002-control-api. Decisões: D-10, D-11, D-14, D-21.
 
 use crate::decoder::RawAudio;
 use std::sync::Arc;
@@ -12,16 +12,16 @@ use std::sync::atomic::{AtomicU32, Ordering};
 /// Clonar o `Speed` não copia o valor: todos os clones apontam para o mesmo
 /// atomic. Uma thread chama `set`, o callback de áudio lê com `get`.
 #[derive(Clone, Debug)]
-pub struct Speed(Arc<AtomicU32>);
+pub(crate) struct Speed(Arc<AtomicU32>);
 
 impl Speed {
     /// Menor velocidade permitida (SAFE-001).
-    pub const MIN: f32 = 0.25;
+    pub(crate) const MIN: f32 = 0.25;
     /// Maior velocidade permitida (SAFE-001).
-    pub const MAX: f32 = 4.0;
+    pub(crate) const MAX: f32 = 4.0;
 
     /// Cria com uma velocidade inicial; valor inválido vira 1.0.
-    pub fn new(initial: f32) -> Self {
+    pub(crate) fn new(initial: f32) -> Self {
         // f32 não tem versão atômica; guardamos os bits dele num AtomicU32.
         let speed = Self(Arc::new(AtomicU32::new(1.0f32.to_bits())));
         speed.set(initial);
@@ -31,7 +31,7 @@ impl Speed {
     /// Pede uma nova velocidade. Nunca bloqueia.
     ///
     /// NaN, infinito e valores <= 0 são ignorados; o resto é limitado a [MIN, MAX].
-    pub fn set(&self, value: f32) {
+    pub(crate) fn set(&self, value: f32) {
         if !value.is_finite() || value <= 0.0 {
             return;
         }
@@ -41,7 +41,7 @@ impl Speed {
     }
 
     /// Velocidade pedida atualmente (o alvo, não o valor no meio da rampa).
-    pub fn get(&self) -> f32 {
+    pub(crate) fn get(&self) -> f32 {
         f32::from_bits(self.0.load(Ordering::Relaxed))
     }
 }
@@ -77,6 +77,7 @@ pub(crate) struct Wsola {
     first_hop: bool,
     draining: bool,
     finished: bool,
+    looping: bool,
 
     speed: Speed,
     current: f32,
@@ -119,6 +120,7 @@ impl Wsola {
             first_hop: true,
             draining: false,
             finished: false,
+            looping: false,
             speed,
             current,
             ramp_target: current,
@@ -149,14 +151,42 @@ impl Wsola {
     }
 
     /// Velocidade efetiva (no meio da rampa, se houver).
-    #[cfg(test)]
-    fn current_speed(&self) -> f32 {
+    pub(crate) fn current_speed(&self) -> f32 {
         self.current
     }
 
-    /// Sample da entrada; fora do arquivo vale 0.
+    /// Liga/desliga o loop: a entrada passa a ser lida de forma circular.
+    pub(crate) fn set_looping(&mut self, looping: bool) {
+        self.looping = looping && self.frames > 0;
+    }
+
+    /// Posição atual na entrada, em frames (à frente do que se ouve em no máximo um hop).
+    pub(crate) fn position_frames(&self) -> f64 {
+        self.ana_pos
+    }
+
+    /// Duração da entrada, em frames.
+    pub(crate) fn frames(&self) -> usize {
+        self.frames
+    }
+
+    /// Pula para `frame` da entrada. Descarta o que estava em buffer: quem chama
+    /// deve fazer fade-out antes para não estalar.
+    pub(crate) fn seek(&mut self, frame: usize) {
+        self.ana_pos = frame.min(self.frames) as f64;
+        self.prev_start = frame;
+        self.first_hop = true;
+        self.draining = false;
+        self.finished = false;
+        self.overlap.fill(0.0);
+        self.out_read = self.out_buf.len();
+    }
+
+    /// Sample da entrada; fora do arquivo vale 0 (ou dá a volta, com loop).
     fn sample(&self, frame: usize, ch: usize) -> f32 {
-        if frame < self.frames {
+        if self.looping {
+            self.input[(frame % self.frames) * self.channels + ch]
+        } else if frame < self.frames {
             self.input[frame * self.channels + ch]
         } else {
             0.0
@@ -237,7 +267,7 @@ impl Wsola {
         self.update_ramp();
         let nominal = self.ana_pos.round() as usize;
 
-        if nominal >= self.frames {
+        if nominal >= self.frames && !self.looping {
             // Entrada acabou: entrega o resto do overlap uma vez, depois só zeros (AUD-003).
             // Se o overlap veio de depois do fim do arquivo, ele é só silêncio: pula.
             let overlap_is_silence = self.prev_start + HOP >= self.frames;
@@ -275,6 +305,10 @@ impl Wsola {
         self.prev_start = start;
         // A entrada anda HOP * velocidade; a saída sempre anda HOP.
         self.ana_pos += HOP as f64 * self.current as f64;
+        if self.looping && self.ana_pos >= self.frames as f64 {
+            // Loop: a entrada dá a volta; a busca do WSOLA alinha o fim com o começo.
+            self.ana_pos -= self.frames as f64;
+        }
     }
 }
 
@@ -443,5 +477,34 @@ mod tests {
         w.next_hop();
         assert!(w.current_speed() < before);
         assert!((w.current_speed() - before).abs() <= (before - 0.5) / w.ramp_hops + 1e-6);
+    }
+
+    #[test]
+    fn seek_moves_position() {
+        let mut w = Wsola::new(raw(noise(10 * RATE as usize), 1), Speed::new(1.0));
+        w.next_sample();
+        w.seek(5 * RATE as usize);
+        w.next_sample();
+        let pos_s = w.position_frames() / RATE as f64;
+        // Depois de 1 hop a posição avança ~23 ms; SC-003 pede ±50 ms.
+        assert!((pos_s - 5.0).abs() < 0.05, "posição {pos_s}");
+    }
+
+    #[test]
+    fn looping_never_finishes_and_wraps() {
+        let frames = RATE as usize / 2;
+        let mut w = Wsola::new(raw(noise(frames), 1), Speed::new(1.0));
+        w.set_looping(true);
+        for _ in 0..(3 * frames) {
+            w.next_sample();
+        }
+        assert!(!w.is_finished());
+        assert!(w.position_frames() < frames as f64);
+        // Desligando o loop, termina normalmente.
+        w.set_looping(false);
+        for _ in 0..(2 * frames) {
+            w.next_sample();
+        }
+        assert!(w.is_finished());
     }
 }

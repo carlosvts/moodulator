@@ -11,6 +11,10 @@ Em projetos de HRI, o áudio costuma ser estático. A ideia é que um robô, ou 
 - mudar o BPM conforme a expressão facial (ex.: acelerar quando a pessoa está feliz);
 - mudar o timbre conforme o gesto ou a posição da mão.
 
+## Camadas
+
+O core em Rust é **só modulação de áudio** (velocidade, volume, transporte), desacoplado da visão. Quem reage à pessoa é uma máquina de estados no código Python; o "mood" vem dessa camada (D-16).
+
 ## Público
 
 Qualquer pessoa do grupo de pesquisa (incluindo o autor) deve conseguir usar a lib **a partir do Python**, sem conhecer Rust.

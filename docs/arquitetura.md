@@ -8,10 +8,12 @@ Descreve o que já foi decidido; o que está em aberto aparece marcado.
 moodulate/
 ├── Cargo.toml
 ├── src/
-│   ├── lib.rs        # declara os módulos (pub mod ...)
-│   ├── decoder.rs    # symphonia: arquivo -> samples
-│   ├── stretch.rs    # Speed (handle de velocidade) + WSOLA (time-stretch)
-│   └── player.rs     # cpal: samples -> saída de áudio
+│   ├── lib.rs        # pub mod player; pub mod error; o resto é interno (D-24)
+│   ├── error.rs      # MoodError (público)
+│   ├── player.rs     # Player, PlayerOptions, Status (público); thread de áudio + cpal
+│   ├── engine.rs     # interno: Shared (atomics) + Engine (lógica do callback, testável)
+│   ├── stretch.rs    # interno: WSOLA (time-stretch, seek, loop) + Speed
+│   └── decoder.rs    # interno: symphonia, arquivo -> samples
 ├── examples/         # demos; o main só chama a lib
 └── docs/
 ```
@@ -36,10 +38,16 @@ A velocidade chega por `stretch::Speed` (f32 em `AtomicU32`, D-11/D-13): outra t
 | symphonia | decodificação | idem; evita rodio |
 | pyo3 + maturin | bindings Python (marco 4) | `import moodulate` |
 
-## API
+## API (marco 3)
 
-- Estilo de caminho: `moodulate::modulo::funcao`.
-- A API de controle deve ser pequena e limpa (marco 3). Inclinação: struct/enum de controle. **Em aberto.**
+- Estilo de caminho: `moodulator::player::Player`, `moodulator::error::MoodError`.
+- `Player` não bloqueante com thread de áudio própria; métodos de controle e `status()` (D-17, D-22). Contrato: `specs/002-control-api/contracts/rust-api.md`.
+- O core só modula áudio; a lógica de "mood" (visão + máquina de estados) fica no Python (D-16).
+
+```text
+quem chama (loop Python)  --atomics-->  Shared  <--atomics--  Engine (callback cpal)
+Player::wait()  <--Condvar--  thread de áudio (dona do stream)
+```
 - Do lado Python, a API deve ser simples o bastante para ser chamada de um loop OpenCV (ex.: setar BPM a cada frame).
 
 ## Restrições de tempo real

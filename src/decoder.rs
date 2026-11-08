@@ -1,3 +1,4 @@
+use crate::error::MoodError;
 use cpal::SampleRate;
 use std::fs::File;
 use std::io::ErrorKind::UnexpectedEof;
@@ -9,7 +10,7 @@ use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-pub struct RawAudio {
+pub(crate) struct RawAudio {
     pub samples: Vec<f32>,
     pub sample_rate: SampleRate,
     pub channel_count: usize,
@@ -25,17 +26,15 @@ impl RawAudio {
     }
 }
 
-pub fn load_music(path: &str) -> RawAudio {
-    let f = File::open(path).expect("[ERR] failed to open file");
+pub(crate) fn load_music(path: &str) -> Result<RawAudio, MoodError> {
+    let f = File::open(path).map_err(|e| MoodError::FileNotFound(format!("{path}: {e}")))?;
 
     let mss = MediaSourceStream::new(Box::new(f), Default::default());
 
     let mut hint = Hint::new();
 
-    if let Some(os_ext) = Path::new(path).extension() {
-        if let Some(ext) = os_ext.to_str() {
-            hint.with_extension(ext);
-        }
+    if let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
     }
 
     let metadata_opt: MetadataOptions = Default::default();
@@ -43,31 +42,31 @@ pub fn load_music(path: &str) -> RawAudio {
 
     let mut format = symphonia::default::get_probe()
         .probe(&hint, mss, fmt_opt, metadata_opt)
-        .expect("[ERR] Unsupported format!");
+        .map_err(|e| MoodError::UnsupportedFormat(e.to_string()))?;
 
     // track with a known decodable codec
     let track = format
         .default_track(TrackType::Audio)
-        .expect("[ERR] no audio track!");
+        .ok_or(MoodError::NoAudioTrack)?;
     let decoder_options: AudioDecoderOptions = Default::default();
     let audio_codec_params = track
         .codec_params
         .as_ref()
-        .expect("[ERR] codec params are missing")
+        .ok_or_else(|| MoodError::UnsupportedFormat("codec params are missing".into()))?
         .audio()
-        .unwrap();
+        .ok_or(MoodError::NoAudioTrack)?;
     let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(&audio_codec_params, &decoder_options)
-        .expect("[ERR] unsupported codec");
+        .make_audio_decoder(audio_codec_params, &decoder_options)
+        .map_err(|e| MoodError::UnsupportedFormat(e.to_string()))?;
     let track_id = track.id;
 
     let sample_rate = audio_codec_params
         .sample_rate
-        .expect("[ERR] unable to get sample rate from audio");
+        .ok_or_else(|| MoodError::Decode("unable to get sample rate".into()))?;
     let channel_count = audio_codec_params
         .channels
         .as_ref()
-        .expect("[ERR] unable to get number of channels from audio")
+        .ok_or_else(|| MoodError::Decode("unable to get number of channels".into()))?
         .count();
 
     // decoding block
@@ -82,7 +81,9 @@ pub fn load_music(path: &str) -> RawAudio {
                 break;
             }
             Err(Error::ResetRequired) => {
-                unimplemented!();
+                return Err(MoodError::Decode(
+                    "stream reset required (unsupported)".into(),
+                ));
             }
             Err(Error::IoError(e)) => match e.kind() {
                 UnexpectedEof => {
@@ -90,11 +91,11 @@ pub fn load_music(path: &str) -> RawAudio {
                     break;
                 }
                 err_kind => {
-                    panic!("[ERR] error while reading packet {}", err_kind);
+                    return Err(MoodError::Decode(format!("reading packet: {err_kind}")));
                 }
             },
             Err(err) => {
-                panic!("[ERR] while reading packets: {}", err);
+                return Err(MoodError::Decode(format!("reading packets: {err}")));
             }
         };
 
@@ -127,9 +128,9 @@ pub fn load_music(path: &str) -> RawAudio {
                 continue;
             }
             Err(err) => {
-                panic!("[ERR] unexpected error while decoding {}", err);
+                return Err(MoodError::Decode(format!("decoding: {err}")));
             }
         };
     }
-    RawAudio::new(full_audio, sample_rate, channel_count)
+    Ok(RawAudio::new(full_audio, sample_rate, channel_count))
 }

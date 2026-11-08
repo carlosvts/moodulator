@@ -17,3 +17,9 @@ Observações coletadas ao usar o `speckit-hri` no moodulate.
 - `/speckit-tasks` exige 1 tarefa de implementação + 1 de verificação para **todo** ID HRI, inclusive os "n/a". Resolvi com uma tarefa única de "confirmar n/a" (T017), mas a regra não prevê esse caso.
 - O plano cobre bem o que é HRI, mas não tem lugar para "decisões de design que precisam do dono" (ex.: forma da API, onde o DSP roda). Tive que perguntar fora do fluxo.
 - O princípio V pede timing "verificado por medição", mas para uma lib o ponto de medição pode estar atrás da API. O kit não diz se uma estimativa justificada é aceitável; registrei como D-15.
+
+## 2026-11-07 — Spec 002-control-api (marco 3)
+
+- Para uma feature cujo "produto" é a própria API (lib), a regra "spec sem detalhes de API" briga com o objetivo. Mantive a spec agnóstica e pus o formato da API em `contracts/` já na fase de spec, antes do `/speckit-plan`. O kit poderia prever isso para projetos do tipo biblioteca.
+- A entrevista (3 rodadas) rendeu mais que o limite de 3 `[NEEDS CLARIFICATION]` do `/speckit-specify`; usei a seção Clarifications para registrar tudo.
+- O Signal Contract presume que o software infere estados; num core de áudio desacoplado da visão (D-16) a coluna "Inferred state" vira sempre "não se aplica".

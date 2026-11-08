@@ -1,71 +1,491 @@
 // src/player.rs
+//! API pública de reprodução (marco 3). Spec: specs/002-control-api.
+//! Decisões: D-16 a D-26. Contrato: specs/002-control-api/contracts/rust-api.md.
+//!
+//! Nada aqui bloqueia, exceto `open` (decodifica o arquivo) e `wait`.
+//! O áudio roda numa thread própria, dona do stream do cpal (D-22).
+
 use crate::decoder::{RawAudio, load_music};
+use crate::engine::{Checked, Engine, LimitTracker, Request, Shared, check};
+use crate::error::MoodError;
 use crate::stretch::{Speed, Wsola};
 use cpal::{
     SampleFormat::F32,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
-use std::sync::mpsc::channel;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
-pub fn play_file(path: &str) {
-    play_file_with_speed(path, Speed::new(1.0));
+/// Teto absoluto de volume (+12 dB), D-19.
+const ABSOLUTE_MAX_VOLUME: f32 = 4.0;
+/// Quanto a thread de áudio espera o fade-out do stop antes de fechar o stream à força.
+const STOP_GRACE: Duration = Duration::from_millis(200);
+const POLL: Duration = Duration::from_millis(10);
+
+/// Estado da reprodução.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaybackState {
+    Playing,
+    Paused,
+    /// Parado por `stop()`. Terminal.
+    Stopped,
+    /// Chegou ao fim sem loop. Terminal.
+    Finished,
 }
 
-/// Toca áudio já decodificado, na velocidade original.
-pub fn play(audio: RawAudio) {
-    play_with_speed(audio, Speed::new(1.0));
+impl PlaybackState {
+    /// `Stopped` e `Finished` são terminais: comandos são ignorados (D-26).
+    pub fn is_terminal(self) -> bool {
+        matches!(self, PlaybackState::Stopped | PlaybackState::Finished)
+    }
+
+    pub(crate) fn to_u8(self) -> u8 {
+        match self {
+            PlaybackState::Playing => 0,
+            PlaybackState::Paused => 1,
+            PlaybackState::Stopped => 2,
+            PlaybackState::Finished => 3,
+        }
+    }
+
+    pub(crate) fn from_u8(v: u8) -> Self {
+        match v {
+            0 => PlaybackState::Playing,
+            2 => PlaybackState::Stopped,
+            3 => PlaybackState::Finished,
+            _ => PlaybackState::Paused,
+        }
+    }
 }
 
-/// Decodifica e toca um arquivo; `speed` pode ser alterado de outra thread durante a reprodução.
-pub fn play_file_with_speed(path: &str, speed: Speed) {
-    let audio = load_music(path);
-    play_with_speed(audio, speed);
+/// Opções de criação do player.
+#[derive(Clone, Debug)]
+pub struct PlayerOptions {
+    /// Teto de volume, 0.0..=4.0. 1.0 = nível do arquivo.
+    pub max_volume: f32,
+    /// BPM original da música, se conhecido. Habilita `set_bpm`.
+    pub bpm: Option<f32>,
+    /// Repetir a música ao chegar no fim.
+    pub looping: bool,
 }
 
-/// Toca áudio já decodificado com time-stretch. Bloqueia até o fim.
-pub fn play_with_speed(audio: RawAudio, speed: Speed) {
-    // B2: dispositivo + config que casam com audio (sample rate e canais)
+impl Default for PlayerOptions {
+    fn default() -> Self {
+        Self {
+            max_volume: 1.0,
+            bpm: None,
+            looping: false,
+        }
+    }
+}
+
+/// Retrato do player num instante (telemetria, D-20).
+///
+/// Os campos vêm de atomics lidos separadamente: podem divergir entre si em até
+/// um callback de áudio (~10–20 ms). Ver D-25.
+#[derive(Clone, Debug)]
+pub struct Status {
+    pub state: PlaybackState,
+    /// Posição em segundos.
+    pub position: f64,
+    /// Duração total em segundos.
+    pub duration: f64,
+    /// Velocidade pedida.
+    pub speed_target: f32,
+    /// Velocidade efetiva (no meio da rampa, se houver).
+    pub speed: f32,
+    /// Volume pedido (já limitado ao teto).
+    pub volume_target: f32,
+    /// Volume efetivo.
+    pub volume: f32,
+    pub max_volume: f32,
+    /// BPM atual (original × velocidade), se o BPM original foi informado.
+    pub bpm: Option<f32>,
+    /// Erros reportados pelo stream de áudio.
+    pub stream_errors: u64,
+    /// Tamanho do último buffer do dispositivo, em frames.
+    pub buffer_frames: u32,
+    /// Atraso medido entre gerar o áudio e ele tocar, em ms (se o backend informar).
+    pub latency_ms: Option<f32>,
+    /// Pedidos de velocidade limitados ou ignorados.
+    pub speed_clamps: u64,
+    /// Pedidos de volume limitados ou ignorados.
+    pub volume_clamps: u64,
+    /// Pedidos de seek limitados ou ignorados.
+    pub seek_clamps: u64,
+}
+
+/// Uma música aberta e seu controle. `Send + Sync`: pode ser usado de qualquer thread.
+pub struct Player {
+    shared: Arc<Shared>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Player {
+    /// Abre com as opções padrão. Estado inicial: `Paused` em 0 s.
+    pub fn open(path: &str) -> Result<Player, MoodError> {
+        Self::open_with(path, PlayerOptions::default())
+    }
+
+    /// Decodifica o arquivo e abre o dispositivo. Ainda não toca: chame `play()`.
+    pub fn open_with(path: &str, options: PlayerOptions) -> Result<Player, MoodError> {
+        validate(&options)?;
+        let audio = load_music(path)?;
+
+        let channels = audio.channel_count.max(1);
+        let frames = audio.samples.len() / channels;
+        let duration = frames as f64 / audio.sample_rate as f64;
+        let shared = Arc::new(Shared::new(
+            audio.sample_rate,
+            duration,
+            options.max_volume,
+            options.bpm,
+            options.looping,
+        ));
+
+        // A thread de áudio monta o stream e avisa se deu certo.
+        let (ready_tx, ready_rx) = sync_channel(1);
+        let thread_shared = Arc::clone(&shared);
+        let handle = thread::Builder::new()
+            .name("moodulator-audio".into())
+            .spawn(move || audio_thread(audio, thread_shared, ready_tx))
+            .map_err(|e| MoodError::Stream(format!("could not spawn audio thread: {e}")))?;
+
+        let started = ready_rx
+            .recv()
+            .unwrap_or_else(|_| Err(MoodError::Stream("audio thread exited".into())));
+        if let Err(e) = started {
+            let _ = handle.join();
+            return Err(e);
+        }
+
+        Ok(Player {
+            shared,
+            thread: Mutex::new(Some(handle)),
+        })
+    }
+
+    /// Começa ou retoma a reprodução.
+    pub fn play(&self) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        self.shared.request(Request::Play);
+    }
+
+    /// Pausa (fade de 10 ms); a posição congela.
+    pub fn pause(&self) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        self.shared.request(Request::Pause);
+    }
+
+    /// Para de vez (fade de 10 ms) e libera o dispositivo. Terminal.
+    pub fn stop(&self) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        self.shared.request(Request::Stop);
+    }
+
+    /// Bloqueia até a música terminar ou ser parada. Com loop, só volta depois de `stop()`.
+    pub fn wait(&self) {
+        let mut done = self.shared.done.lock().unwrap_or_else(|e| e.into_inner());
+        while !*done {
+            done = self
+                .shared
+                .done_cv
+                .wait(done)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Velocidade (1.0 = original), 0.25..=4.0. Fora da faixa: limita e avisa uma vez.
+    pub fn set_speed(&self, speed: f32) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        if let Some(v) = limited(
+            &self.shared.speed_limit,
+            "speed",
+            speed as f64,
+            Speed::MIN as f64,
+            Speed::MAX as f64,
+        ) {
+            self.shared.speed.set(v as f32);
+        }
+    }
+
+    /// Andamento em BPM. Só funciona se `bpm` foi informado nas opções.
+    pub fn set_bpm(&self, bpm: f32) -> Result<(), MoodError> {
+        let original = self.shared.bpm.ok_or(MoodError::BpmUnknown)?;
+        self.set_speed(bpm / original);
+        Ok(())
+    }
+
+    /// Volume, 0.0..=max_volume (rampa de 200 ms). Acima do teto: limita e avisa uma vez.
+    pub fn set_volume(&self, volume: f32) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        if let Some(v) = limited(
+            &self.shared.volume_limit,
+            "volume",
+            volume as f64,
+            0.0,
+            self.shared.max_volume as f64,
+        ) {
+            self.shared.volume_target.store(v as f32);
+        }
+    }
+
+    /// Liga ou desliga o loop.
+    pub fn set_looping(&self, looping: bool) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        self.shared.looping.store(looping, Ordering::Relaxed);
+    }
+
+    /// Pula para `seconds`. Fora de [0, duração]: limita e avisa uma vez.
+    pub fn seek(&self, seconds: f64) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        if let Some(v) = limited(
+            &self.shared.seek_limit,
+            "seek position (s)",
+            seconds,
+            0.0,
+            self.shared.duration,
+        ) {
+            self.shared.seek_request.store(v);
+        }
+    }
+
+    /// Retrato atual do player. Nunca bloqueia.
+    pub fn status(&self) -> Status {
+        let s = &self.shared;
+        let speed = s.speed_now.load();
+        let latency = s.latency_ms.load();
+        Status {
+            state: s.state(),
+            position: s.position.load(),
+            duration: s.duration,
+            speed_target: s.speed.get(),
+            speed,
+            volume_target: s.volume_target.load(),
+            volume: s.volume_now.load(),
+            max_volume: s.max_volume,
+            bpm: s.bpm.map(|b| b * speed),
+            stream_errors: s.stream_errors.load(Ordering::Relaxed),
+            buffer_frames: s.buffer_frames.load(Ordering::Relaxed),
+            latency_ms: if latency.is_nan() {
+                None
+            } else {
+                Some(latency)
+            },
+            speed_clamps: s.speed_limit.count(),
+            volume_clamps: s.volume_limit.count(),
+            seek_clamps: s.seek_limit.count(),
+        }
+    }
+
+    /// true (e avisa uma vez) se o player já parou/terminou (D-18, D-26).
+    fn ignore_if_terminal(&self) -> bool {
+        let stopping = self.shared.requested.load(Ordering::Acquire) == Request::Stop as u8;
+        if !(stopping || self.shared.state().is_terminal()) {
+            return false;
+        }
+        if !self.shared.terminal_warned.swap(true, Ordering::Relaxed) {
+            eprintln!("[WARN] player is stopped/finished; command ignored");
+        }
+        true
+    }
+}
+
+impl Drop for Player {
+    /// Soltar o player para o áudio e espera a thread de áudio encerrar.
+    fn drop(&mut self) {
+        self.shared.request(Request::Stop);
+        let handle = self
+            .thread
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(h) = handle {
+            let _ = h.join();
+        }
+    }
+}
+
+fn validate(options: &PlayerOptions) -> Result<(), MoodError> {
+    let v = options.max_volume;
+    if !v.is_finite() || !(0.0..=ABSOLUTE_MAX_VOLUME).contains(&v) {
+        return Err(MoodError::InvalidOption(format!(
+            "max_volume must be in 0.0..={ABSOLUTE_MAX_VOLUME}, got {v}"
+        )));
+    }
+    if let Some(b) = options.bpm
+        && (!b.is_finite() || b <= 0.0)
+    {
+        return Err(MoodError::InvalidOption(format!(
+            "bpm must be > 0, got {b}"
+        )));
+    }
+    Ok(())
+}
+
+/// Valida um pedido: devolve o valor a aplicar (ou None se inválido), conta e
+/// avisa uma vez por entrada no limite.
+fn limited(tracker: &LimitTracker, name: &str, value: f64, min: f64, max: f64) -> Option<f64> {
+    match check(value, min, max) {
+        Checked::Within(v) => {
+            tracker.record(false);
+            Some(v)
+        }
+        Checked::Clamped(v) => {
+            if tracker.record(true) {
+                eprintln!("[WARN] {name} {value:.3} outside {min:.3}..={max:.3}; using {v:.3}");
+            }
+            Some(v)
+        }
+        Checked::Invalid => {
+            if tracker.record(true) {
+                eprintln!("[WARN] invalid {name} {value}; ignored");
+            }
+            None
+        }
+    }
+}
+
+/// Corpo da thread de áudio: monta o stream, mantém vivo até terminar, avisa `wait()`.
+fn audio_thread(audio: RawAudio, shared: Arc<Shared>, ready: SyncSender<Result<(), MoodError>>) {
+    let stream = match build_stream(audio, &shared) {
+        Ok(stream) => stream,
+        Err(e) => {
+            let _ = ready.send(Err(e));
+            mark_done(&shared);
+            return;
+        }
+    };
+    let _ = ready.send(Ok(()));
+
+    let mut stopping_for = Duration::ZERO;
+    loop {
+        if shared.state().is_terminal() {
+            break;
+        }
+        if shared.requested.load(Ordering::Acquire) == Request::Stop as u8 {
+            // O callback faz o fade e marca Stopped; se o stream morreu, não espera para sempre.
+            stopping_for += POLL;
+            if stopping_for >= STOP_GRACE {
+                break;
+            }
+        }
+        thread::sleep(POLL);
+    }
+
+    drop(stream);
+    mark_done(&shared);
+}
+
+fn mark_done(shared: &Shared) {
+    let mut done = shared.done.lock().unwrap_or_else(|e| e.into_inner());
+    *done = true;
+    shared.done_cv.notify_all();
+}
+
+fn build_stream(audio: RawAudio, shared: &Arc<Shared>) -> Result<cpal::Stream, MoodError> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
-        .expect("[ERR] no output device available");
-    let mut supported_configs_range = device
+        .ok_or(MoodError::NoOutputDevice)?;
+    let supported = device
         .supported_output_configs()
-        .expect("[ERR] error while querying configs");
-    let supported_config = supported_configs_range
+        .map_err(|e| MoodError::Stream(e.to_string()))?
         .find(|cfg| {
             cfg.channels() == audio.channel_count as u16
                 && cfg.contains_rate(audio.sample_rate)
                 && cfg.sample_format() == F32
         })
-        .expect("[ERR] no supported config?!")
+        .ok_or(MoodError::UnsupportedDeviceConfig)?
         .with_sample_rate(audio.sample_rate);
+    let config: cpal::StreamConfig = supported.into();
 
-    // B4: build_output_stream, callback consumindo os samples
-    let config = supported_config.into();
-    // Wsola aloca tudo aqui, fora do callback (D-14).
-    let mut wsola = Wsola::new(audio, speed);
+    let channels = audio.channel_count.max(1);
+    // WSOLA e Engine alocam tudo aqui, fora do callback.
+    let wsola = Wsola::new(audio, shared.speed.clone());
+    let mut engine = Engine::new(Arc::clone(shared), wsola, channels);
 
-    let (sender, receiver) = channel();
-    let mut notified = false;
+    let cb_shared = Arc::clone(shared);
+    let err_shared = Arc::clone(shared);
     let stream = device
         .build_output_stream(
             config,
-            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                for out in data.iter_mut() {
-                    *out = wsola.next_sample();
-                }
-                if wsola.is_finished() && !notified {
-                    sender.send(()).unwrap();
-                    notified = true;
-                }
+            move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                engine.process(data);
+                // Telemetria do dispositivo (fecha o D-15): só atomics, sem alocar.
+                cb_shared
+                    .buffer_frames
+                    .store((data.len() / channels) as u32, Ordering::Relaxed);
+                let ts = info.timestamp();
+                let latency = ts.playback.duration_since(ts.callback);
+                cb_shared.latency_ms.store(latency.as_secs_f32() * 1000.0);
             },
-            |err| eprintln!("[ERR] error while streaming: {err}"),
+            move |err| {
+                // Callback de erro (não é o de áudio): pode imprimir.
+                err_shared.stream_errors.fetch_add(1, Ordering::Relaxed);
+                eprintln!("[ERR] audio stream: {err}");
+            },
             None,
         )
-        .expect("[ERR] failed to build stream object");
-    stream.play().expect("[ERR] unable to play stream");
-    receiver
-        .recv()
-        .expect("[ERR] audio thread closed unexpectedly");
+        .map_err(|e| MoodError::Stream(e.to_string()))?;
+    stream
+        .play()
+        .map_err(|e| MoodError::Stream(e.to_string()))?;
+    Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Player>();
+    }
+
+    #[test]
+    fn invalid_options_are_errors() {
+        let bad = [
+            PlayerOptions {
+                max_volume: 9.0,
+                ..Default::default()
+            },
+            PlayerOptions {
+                max_volume: f32::NAN,
+                ..Default::default()
+            },
+            PlayerOptions {
+                bpm: Some(-1.0),
+                ..Default::default()
+            },
+        ];
+        for o in bad {
+            assert!(matches!(validate(&o), Err(MoodError::InvalidOption(_))));
+        }
+        assert!(validate(&PlayerOptions::default()).is_ok());
+    }
+
+    #[test]
+    fn missing_file_is_an_error() {
+        let r = Player::open("does/not/exist.mp3");
+        assert!(matches!(r, Err(MoodError::FileNotFound(_))));
+    }
 }

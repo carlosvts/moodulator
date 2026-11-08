@@ -52,8 +52,43 @@ Lê do áudio já decodificado em memória, com buffers pré-alocados. Sem threa
 ### D-15 — TIM-001 aceito por estimativa no marco 2 (2026-11-07)
 A latência pedido→audível fica estimada (~76 ms ≤ 100 ms), sem medição: medir exigiria mudar a API ou quebrar D-06. Revisitar no marco 5, quando a latência ponta a ponta (webcam → áudio) importar.
 
+### D-16 — Core desacoplado da visão (2026-11-07)
+O core em Rust é só modulação de áudio. Quem reage à visão é uma máquina de estados no código Python; o "mood" do moodulator vem da camada Python/bindings.
+
+### D-17 — Forma da API de controle (2026-11-07)
+`Player` não bloqueante com thread de áudio própria e métodos (`play/pause/stop/wait`, `set_speed/set_bpm/set_volume/set_looping/seek`, `status()`). Criação por `Player::open`/`open_with(PlayerOptions)` com `Default`. Contrato: `specs/002-control-api/contracts/rust-api.md`.
+
+### D-18 — Política de erros (2026-11-07)
+Falhas de abertura/dispositivo e `set_bpm` sem BPM → `Result<_, MoodError>`. Valores de controle fora da faixa → limitados, aviso no terminal uma vez por entrada no limite, a música continua. Comando após `stop` → ignorado com aviso.
+
+### D-19 — Volume e BPM (2026-11-07)
+Teto de volume configurável na criação (padrão 1,0, máximo absoluto 4,0). BPM original opcional nas opções; habilita `set_bpm`. Rampa de volume ~200 ms.
+
+### D-20 — Telemetria por snapshot (2026-11-07)
+`status()` devolve estado, posição/duração, velocidade/volume alvo e efetivos, BPM, saúde do stream (erros, buffer, latência) e contadores de limitação.
+
+### D-21 — Remover API do marco 2 (2026-11-07)
+`play_file`, `play_with_speed` etc. saem; `stretch::Speed` vira `pub(crate)`.
+
+### D-22 — Thread de áudio própria dona do stream (2026-11-07)
+`Player::open` cria uma thread que monta e mantém o stream do cpal; erro de abertura volta por canal. `Player` fica `Send + Sync` (vira `#[pyclass]` normal no marco 4).
+
+### D-23 — Comandos só por atomics (2026-11-07)
+Um atomic por parâmetro; seek é "posição pendente" (último pedido vence). Sem fila nem dependência nova (estende D-11).
+
+### D-24 — Superfície pública: `player` + `error` (2026-11-07)
+`decoder` e `stretch` viram `pub(crate)`. Uso: `moodulator::player::Player`, `moodulator::error::MoodError`. Sem re-export na raiz.
+
+### D-25 — Status sem sincronia estrita (2026-11-07)
+`status()` lê atomics separados; campos podem divergir em até um callback. Documentado no `Status`.
+
+### D-26 — Criação, fim e estado inicial (2026-11-07)
+Opções inválidas em `PlayerOptions` → `Err(InvalidOption)`. `Finished` é terminal como `Stopped` (`play()` depois do fim: ignorado + aviso). Estado após `open`: `Paused` em 0 s.
+
+### D-27 — Fechamento do marco 3 (2026-11-07)
+Marco 3 fechado com `control_demo` ok e latência medida (~68 ms pior caso, fecha D-15). Ficam pendentes: medir o pior tempo de chamada (`speed_sweep`, SC-001) e confirmar por escuta a ausência de estalos em pause/seek/loop. O teste com colegas (T016) vai para o marco 4, com a API em Python.
+
 ## Em aberto (não assumir)
 
-- **API de controle**: a inclinação é uma struct ou enum para controlar a reprodução; formato exato não decidido.
 - **Nome do repositório vs. nome da lib**: o repo é `github.com/carlosvts/moodulator`; a lib se chama `moodulate`. Confirmar se é intencional.
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

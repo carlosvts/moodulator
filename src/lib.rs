@@ -1,3 +1,6 @@
-pub mod decoder;
+pub mod error;
 pub mod player;
-pub mod stretch;
+
+mod decoder;
+mod engine;
+mod stretch;

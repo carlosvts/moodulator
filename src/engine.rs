@@ -1,0 +1,538 @@
+// src/engine.rs
+//! Lógica de áudio do callback, separada do cpal para poder ser testada sem
+//! dispositivo. Spec: specs/002-control-api. Decisões: D-18, D-20, D-23, D-25.
+//!
+//! - `Shared`: atomics entre quem chama (Player), a thread de áudio e o callback.
+//! - `Engine`: vive dentro do callback; lê pedidos, roda o WSOLA, aplica
+//!   volume/fades e publica a telemetria. Não aloca, não trava, não imprime.
+
+use crate::player::PlaybackState;
+use crate::stretch::{Speed, Wsola};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+
+/// Duração dos fades de play/pause/stop/seek (evita estalo; AUD-003).
+const FADE_SECONDS: f32 = 0.010;
+/// Duração da rampa de volume (TIM-002, D-19).
+const VOLUME_RAMP_SECONDS: f32 = 0.2;
+
+/// f32 atômico (bits num AtomicU32), como no `Speed`.
+pub(crate) struct AtomicF32(AtomicU32);
+
+impl AtomicF32 {
+    pub(crate) fn new(v: f32) -> Self {
+        Self(AtomicU32::new(v.to_bits()))
+    }
+    pub(crate) fn load(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+    pub(crate) fn store(&self, v: f32) {
+        self.0.store(v.to_bits(), Ordering::Relaxed)
+    }
+}
+
+/// f64 atômico (bits num AtomicU64).
+pub(crate) struct AtomicF64(AtomicU64);
+
+impl AtomicF64 {
+    pub(crate) fn new(v: f64) -> Self {
+        Self(AtomicU64::new(v.to_bits()))
+    }
+    pub(crate) fn load(&self) -> f64 {
+        f64::from_bits(self.0.load(Ordering::Relaxed))
+    }
+    pub(crate) fn store(&self, v: f64) {
+        self.0.store(v.to_bits(), Ordering::Relaxed)
+    }
+    pub(crate) fn swap(&self, v: f64) -> f64 {
+        f64::from_bits(self.0.swap(v.to_bits(), Ordering::Relaxed))
+    }
+}
+
+/// O que quem chama pediu por último.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Request {
+    Pause = 0,
+    Play = 1,
+    Stop = 2,
+}
+
+impl Request {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Request::Play,
+            2 => Request::Stop,
+            _ => Request::Pause,
+        }
+    }
+}
+
+/// Resultado de validar um valor de controle contra uma faixa.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Checked {
+    /// Dentro da faixa.
+    Within(f64),
+    /// Fora da faixa; este é o valor limitado.
+    Clamped(f64),
+    /// NaN ou infinito: ignorar.
+    Invalid,
+}
+
+pub(crate) fn check(value: f64, min: f64, max: f64) -> Checked {
+    if !value.is_finite() {
+        Checked::Invalid
+    } else if value < min || value > max {
+        Checked::Clamped(value.clamp(min, max))
+    } else {
+        Checked::Within(value)
+    }
+}
+
+/// Contador + "latch" do aviso de limite: avisa uma vez por entrada no limite (D-18).
+pub(crate) struct LimitTracker {
+    count: AtomicU64,
+    at_limit: AtomicBool,
+}
+
+impl LimitTracker {
+    fn new() -> Self {
+        Self {
+            count: AtomicU64::new(0),
+            at_limit: AtomicBool::new(false),
+        }
+    }
+
+    /// Registra o resultado de um pedido. Devolve `true` se deve avisar agora.
+    pub(crate) fn record(&self, limited: bool) -> bool {
+        if limited {
+            self.count.fetch_add(1, Ordering::Relaxed);
+            // swap devolve o valor anterior: só avisa na transição false -> true.
+            !self.at_limit.swap(true, Ordering::Relaxed)
+        } else {
+            // Saiu do limite: rearma o aviso.
+            self.at_limit.store(false, Ordering::Relaxed);
+            false
+        }
+    }
+
+    pub(crate) fn count(&self) -> u64 {
+        self.count.load(Ordering::Relaxed)
+    }
+}
+
+/// Estado compartilhado (ver data-model.md).
+pub(crate) struct Shared {
+    // Fixos, definidos no open.
+    pub(crate) sample_rate: u32,
+    pub(crate) duration: f64,
+    pub(crate) max_volume: f32,
+    pub(crate) bpm: Option<f32>,
+
+    // Pedidos (Player -> callback).
+    pub(crate) requested: AtomicU8,
+    pub(crate) speed: Speed,
+    pub(crate) volume_target: AtomicF32,
+    pub(crate) looping: AtomicBool,
+    /// Segundos; NaN = nenhum seek pendente.
+    pub(crate) seek_request: AtomicF64,
+
+    // Telemetria (callback -> Player).
+    pub(crate) state: AtomicU8,
+    pub(crate) position: AtomicF64,
+    pub(crate) speed_now: AtomicF32,
+    pub(crate) volume_now: AtomicF32,
+    pub(crate) buffer_frames: AtomicU32,
+    /// ms; NaN = desconhecido.
+    pub(crate) latency_ms: AtomicF32,
+    pub(crate) stream_errors: AtomicU64,
+
+    // Limites e avisos (só na thread de quem chama).
+    pub(crate) speed_limit: LimitTracker,
+    pub(crate) volume_limit: LimitTracker,
+    pub(crate) seek_limit: LimitTracker,
+    pub(crate) terminal_warned: AtomicBool,
+
+    // Fim da reprodução (thread de áudio -> wait()). O callback nunca usa.
+    pub(crate) done: Mutex<bool>,
+    pub(crate) done_cv: Condvar,
+}
+
+impl Shared {
+    pub(crate) fn new(
+        sample_rate: u32,
+        duration: f64,
+        max_volume: f32,
+        bpm: Option<f32>,
+        looping: bool,
+    ) -> Self {
+        let volume = 1.0f32.min(max_volume);
+        Self {
+            sample_rate,
+            duration,
+            max_volume,
+            bpm,
+            requested: AtomicU8::new(Request::Pause as u8),
+            speed: Speed::new(1.0),
+            volume_target: AtomicF32::new(volume),
+            looping: AtomicBool::new(looping),
+            seek_request: AtomicF64::new(f64::NAN),
+            state: AtomicU8::new(PlaybackState::Paused.to_u8()),
+            position: AtomicF64::new(0.0),
+            speed_now: AtomicF32::new(1.0),
+            volume_now: AtomicF32::new(volume),
+            buffer_frames: AtomicU32::new(0),
+            latency_ms: AtomicF32::new(f32::NAN),
+            stream_errors: AtomicU64::new(0),
+            speed_limit: LimitTracker::new(),
+            volume_limit: LimitTracker::new(),
+            seek_limit: LimitTracker::new(),
+            terminal_warned: AtomicBool::new(false),
+            done: Mutex::new(false),
+            done_cv: Condvar::new(),
+        }
+    }
+
+    pub(crate) fn request(&self, r: Request) {
+        self.requested.store(r as u8, Ordering::Release);
+    }
+
+    pub(crate) fn state(&self) -> PlaybackState {
+        PlaybackState::from_u8(self.state.load(Ordering::Acquire))
+    }
+}
+
+/// Rampa linear: anda do valor atual até o alvo em `len` passos.
+struct Ramp {
+    current: f32,
+    target: f32,
+    step: f32,
+    len: f32,
+}
+
+impl Ramp {
+    fn new(value: f32, len: f32) -> Self {
+        Self {
+            current: value,
+            target: value,
+            step: 0.0,
+            len: len.max(1.0),
+        }
+    }
+
+    fn set_target(&mut self, target: f32) {
+        if target != self.target {
+            // Alvo novo, mesmo no meio da rampa: parte do valor atual.
+            self.target = target;
+            self.step = (target - self.current) / self.len;
+        }
+    }
+
+    fn tick(&mut self) -> f32 {
+        if self.current != self.target {
+            self.current += self.step;
+            let passed = (self.step > 0.0 && self.current >= self.target)
+                || (self.step < 0.0 && self.current <= self.target);
+            if passed || self.step == 0.0 {
+                self.current = self.target;
+            }
+        }
+        self.current
+    }
+}
+
+pub(crate) struct Engine {
+    shared: Arc<Shared>,
+    wsola: Wsola,
+    channels: usize,
+    state: PlaybackState,
+    /// Envelope de fade: 0 = mudo, 1 = som pleno.
+    fade: f32,
+    fade_step: f32,
+    volume: Ramp,
+    /// Seek esperando o fade-out terminar (em frames).
+    pending_seek: Option<usize>,
+}
+
+impl Engine {
+    pub(crate) fn new(shared: Arc<Shared>, wsola: Wsola, channels: usize) -> Self {
+        let rate = shared.sample_rate as f32;
+        let volume = Ramp::new(shared.volume_target.load(), VOLUME_RAMP_SECONDS * rate);
+        Self {
+            shared,
+            wsola,
+            channels: channels.max(1),
+            state: PlaybackState::Paused,
+            fade: 0.0,
+            fade_step: 1.0 / (FADE_SECONDS * rate).max(1.0),
+            volume,
+            pending_seek: None,
+        }
+    }
+
+    /// Preenche `out` (interleaved). Chamado pelo callback de áudio.
+    pub(crate) fn process(&mut self, out: &mut [f32]) {
+        if self.state.is_terminal() {
+            out.fill(0.0);
+            return;
+        }
+
+        // 1. Lê os pedidos (uma vez por buffer).
+        let request = Request::from_u8(self.shared.requested.load(Ordering::Acquire));
+        let seek = self.shared.seek_request.swap(f64::NAN);
+        if !seek.is_nan() {
+            let frame = (seek * self.shared.sample_rate as f64) as usize;
+            self.pending_seek = Some(frame.min(self.wsola.frames()));
+        }
+        self.wsola
+            .set_looping(self.shared.looping.load(Ordering::Relaxed));
+        // Teto aplicado de novo aqui, independente de quem chama (SAFE-002).
+        let target = self
+            .shared
+            .volume_target
+            .load()
+            .clamp(0.0, self.shared.max_volume);
+        self.volume.set_target(target);
+
+        // 2. Gera frame a frame.
+        let mut written = 0;
+        for frame in out.chunks_mut(self.channels) {
+            written += frame.len();
+            let want_sound = request == Request::Play && self.pending_seek.is_none();
+
+            // Fade em direção a 1 (tocar) ou 0 (pausar/parar/seek).
+            if want_sound {
+                self.fade = (self.fade + self.fade_step).min(1.0);
+            } else {
+                self.fade = (self.fade - self.fade_step).max(0.0);
+            }
+
+            if self.fade == 0.0 && !want_sound {
+                // Já está mudo: aplica o que estava esperando o fade-out.
+                if let Some(f) = self.pending_seek.take() {
+                    self.wsola.seek(f);
+                }
+                match request {
+                    Request::Stop => self.state = PlaybackState::Stopped,
+                    Request::Pause => self.state = PlaybackState::Paused,
+                    Request::Play => {} // seek acabou de ser aplicado; volta no próximo frame
+                }
+                frame.fill(0.0);
+                if self.state.is_terminal() {
+                    break;
+                }
+                continue;
+            }
+
+            // Tocando (ou no meio de um fade): avança o WSOLA.
+            self.state = PlaybackState::Playing;
+            let gain = self.fade * self.volume.tick();
+            for s in frame.iter_mut() {
+                *s = (self.wsola.next_sample() * gain).clamp(-1.0, 1.0);
+            }
+            if self.wsola.is_finished() {
+                self.state = PlaybackState::Finished;
+                break;
+            }
+        }
+
+        // Se parou/terminou no meio do buffer, o resto é silêncio.
+        out[written..].fill(0.0);
+        self.publish();
+    }
+
+    /// Publica a telemetria (atomics; D-25).
+    fn publish(&self) {
+        let s = &self.shared;
+        let rate = s.sample_rate as f64;
+        s.position
+            .store((self.wsola.position_frames() / rate).min(s.duration));
+        s.speed_now.store(self.wsola.current_speed());
+        s.volume_now.store(self.volume.current);
+        s.state.store(self.state.to_u8(), Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decoder::RawAudio;
+
+    const RATE: u32 = 44_100;
+    const BUF: usize = 512;
+
+    /// Engine mono com `samples` de entrada e teto `max_volume`.
+    fn engine(samples: Vec<f32>, max_volume: f32) -> (Engine, Arc<Shared>) {
+        let duration = samples.len() as f64 / RATE as f64;
+        let shared = Arc::new(Shared::new(RATE, duration, max_volume, None, false));
+        let audio = RawAudio {
+            samples,
+            sample_rate: RATE,
+            channel_count: 1,
+        };
+        let wsola = Wsola::new(audio, shared.speed.clone());
+        (Engine::new(Arc::clone(&shared), wsola, 1), shared)
+    }
+
+    /// Roda `n` buffers e devolve tudo o que saiu.
+    fn run(e: &mut Engine, n: usize) -> Vec<f32> {
+        let mut all = Vec::new();
+        let mut buf = [0.0f32; BUF];
+        for _ in 0..n {
+            e.process(&mut buf);
+            all.extend_from_slice(&buf);
+        }
+        all
+    }
+
+    fn dc(seconds: f32) -> Vec<f32> {
+        vec![0.5; (seconds * RATE as f32) as usize]
+    }
+
+    fn peak(s: &[f32]) -> f32 {
+        s.iter().fold(0.0, |m, x| m.max(x.abs()))
+    }
+
+    #[test]
+    fn starts_paused_and_silent() {
+        let (mut e, shared) = engine(dc(2.0), 1.0);
+        assert_eq!(peak(&run(&mut e, 10)), 0.0);
+        assert_eq!(shared.state(), PlaybackState::Paused);
+        assert_eq!(shared.position.load(), 0.0);
+    }
+
+    #[test]
+    fn pause_freezes_position_and_resume_continues() {
+        let (mut e, shared) = engine(dc(5.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 100);
+        assert_eq!(shared.state(), PlaybackState::Playing);
+
+        shared.request(Request::Pause);
+        run(&mut e, 2); // fade-out de 10 ms cabe em 2 buffers
+        let paused_at = shared.position.load();
+        let silent = run(&mut e, 50);
+        assert_eq!(shared.state(), PlaybackState::Paused);
+        assert_eq!(peak(&silent), 0.0);
+        assert_eq!(shared.position.load(), paused_at);
+
+        shared.request(Request::Play);
+        run(&mut e, 1);
+        // SC-002: continua a ±50 ms de onde pausou.
+        assert!((shared.position.load() - paused_at).abs() < 0.05);
+    }
+
+    #[test]
+    fn fades_have_no_jumps() {
+        // Entrada constante 0.5: sem fade, pause/play seriam um degrau de 0.5.
+        let (mut e, shared) = engine(dc(5.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 50);
+        shared.request(Request::Pause);
+        let mut out = run(&mut e, 3);
+        shared.request(Request::Play);
+        out.extend(run(&mut e, 3));
+        let max_jump = out
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        let fade_step = 0.5 / (FADE_SECONDS * RATE as f32);
+        assert!(max_jump <= fade_step * 1.01, "salto de {max_jump}");
+    }
+
+    #[test]
+    fn stop_is_terminal_and_silent() {
+        let (mut e, shared) = engine(dc(5.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 20);
+        shared.request(Request::Stop);
+        run(&mut e, 2);
+        assert_eq!(shared.state(), PlaybackState::Stopped);
+        shared.request(Request::Play);
+        assert_eq!(peak(&run(&mut e, 20)), 0.0);
+        assert_eq!(shared.state(), PlaybackState::Stopped);
+    }
+
+    #[test]
+    fn volume_never_exceeds_cap_and_ramps() {
+        // SAFE-002: mesmo que o alvo chegue acima do teto, o Engine limita.
+        let (mut e, shared) = engine(dc(5.0), 0.8);
+        shared.request(Request::Play);
+        shared.volume_target.store(2.0);
+        let out = run(&mut e, 200);
+        assert!(peak(&out) <= 0.5 * 0.8 + 1e-6, "pico {}", peak(&out));
+
+        // Rampa de 200 ms: depois de ~50 ms o volume ainda está no caminho.
+        shared.volume_target.store(0.2);
+        run(&mut e, 5); // ~58 ms
+        let mid = shared.volume_now.load();
+        assert!(mid < 0.8 && mid > 0.2, "volume {mid}");
+        run(&mut e, 20); // > 200 ms
+        assert!((shared.volume_now.load() - 0.2).abs() < 1e-4);
+    }
+
+    #[test]
+    fn limit_warns_once_per_entry() {
+        // SC-004: 100 pedidos acima do teto -> 1 aviso, contador 100.
+        let t = LimitTracker::new();
+        let warnings = (0..100).filter(|_| t.record(true)).count();
+        assert_eq!(warnings, 1);
+        assert_eq!(t.count(), 100);
+        // Sai do limite e volta: avisa de novo.
+        assert!(!t.record(false));
+        assert!(t.record(true));
+    }
+
+    #[test]
+    fn check_classifies_values() {
+        assert_eq!(check(0.5, 0.0, 1.0), Checked::Within(0.5));
+        assert_eq!(check(2.0, 0.0, 1.0), Checked::Clamped(1.0));
+        assert_eq!(check(-1.0, 0.0, 1.0), Checked::Clamped(0.0));
+        assert_eq!(check(f64::NAN, 0.0, 1.0), Checked::Invalid);
+        assert_eq!(check(f64::INFINITY, 0.0, 1.0), Checked::Invalid);
+    }
+
+    #[test]
+    fn seek_moves_position() {
+        let (mut e, shared) = engine(dc(10.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 20);
+        shared.seek_request.store(7.0);
+        run(&mut e, 3);
+        // SC-003: ±50 ms.
+        assert!(
+            (shared.position.load() - 7.0).abs() < 0.05,
+            "{}",
+            shared.position.load()
+        );
+        assert_eq!(shared.state(), PlaybackState::Playing);
+    }
+
+    #[test]
+    fn seek_while_paused_applies_immediately() {
+        let (mut e, shared) = engine(dc(10.0), 1.0);
+        shared.seek_request.store(3.0);
+        run(&mut e, 1);
+        assert!((shared.position.load() - 3.0).abs() < 0.01);
+        assert_eq!(shared.state(), PlaybackState::Paused);
+    }
+
+    #[test]
+    fn end_without_loop_finishes() {
+        let (mut e, shared) = engine(dc(0.5), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 100); // ~1,2 s > 0,5 s
+        assert_eq!(shared.state(), PlaybackState::Finished);
+    }
+
+    #[test]
+    fn loop_keeps_playing() {
+        let (mut e, shared) = engine(dc(0.5), 1.0);
+        shared.looping.store(true, Ordering::Relaxed);
+        shared.request(Request::Play);
+        let out = run(&mut e, 300); // ~3,5 s
+        assert_eq!(shared.state(), PlaybackState::Playing);
+        // Depois do fade-in inicial, nunca fica mudo.
+        assert!(out[RATE as usize..].iter().all(|&s| s > 0.4));
+    }
+}
