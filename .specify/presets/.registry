@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "presets": {
+    "hri-core": {
+      "version": "0.1.0",
+      "source": "local",
+      "manifest_hash": "sha256:abf56e83faa525d4a8a559dec053700aaba335023b1e108de39b7858308bea02",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.specify",
+          "speckit.plan",
+          "speckit.tasks"
+        ]
+      },
+      "registered_skills": {
+        "claude": [
+          "speckit-specify",
+          "speckit-plan",
+          "speckit-tasks"
+        ]
+      },
+      "installed_at": "2026-11-08T01:41:59.733698+00:00"
+    },
+    "hri-audio": {
+      "version": "0.1.0",
+      "source": "local",
+      "manifest_hash": "sha256:a8b14e3bc1282f24cfd3a542eb0249e6df9b9d0c1e2aac41f7d687e6fa3c3a7a",
+      "enabled": true,
+      "priority": 5,
+      "registered_commands": {},
+      "registered_skills": {},
+      "installed_at": "2026-11-08T01:42:06.146767+00:00"
+    }
+  }
+}

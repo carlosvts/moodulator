@@ -1,0 +1,18 @@
+# Feedback do spec kit de HRI
+
+Observações coletadas ao usar o `speckit-hri` no moodulate.
+
+## 2026-11-07 — Kit não inicializado num projeto já em andamento
+
+- O repo tem `speckit-hri/` copiado, mas não tem `.specify/`: os presets nunca foram instalados (`specify preset add --dev ...`).
+- O marco 1 foi feito sem spec/plano/tarefas. O README do kit não diz como entrar no fluxo no meio de um projeto (fazer spec retroativa do que já existe? começar só do próximo marco?).
+- Também não fica claro se o kit deve ficar vendorizado dentro do repo do projeto ou ser referenciado por caminho externo.
+
+## 2026-11-07 — Primeira spec (001-realtime-time-stretch)
+
+- `specify init --here --force --non-interactive --integration claude --preset <hri-core>` funcionou sem tocar em `CLAUDE.md`/`AGENTS.md`/`docs/`. Bom.
+- A constituição semeada deixa "Project Principles" com placeholders; o fluxo não obriga a preenchê-los antes da spec.
+- Features sem sensoriamento (marco 2 é só a lib de áudio) forçam várias linhas "Não se aplica" em Signal Contract, Privacy e AUD-004/005. Talvez valha um atalho tipo "feature sem sensoriamento: PRIV-* n/a".
+- Os templates são em inglês; o projeto documenta em português. A spec mistura os dois (cabeçalhos em inglês).
+- `/speckit-tasks` exige 1 tarefa de implementação + 1 de verificação para **todo** ID HRI, inclusive os "n/a". Resolvi com uma tarefa única de "confirmar n/a" (T017), mas a regra não prevê esse caso.
+- O plano cobre bem o que é HRI, mas não tem lugar para "decisões de design que precisam do dono" (ex.: forma da API, onde o DSP roda). Tive que perguntar fora do fluxo.

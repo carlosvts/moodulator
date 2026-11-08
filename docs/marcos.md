@@ -1,0 +1,23 @@
+# Marcos
+
+Ajustáveis, sem datas fixas. Um por vez.
+
+| # | Marco | Estado |
+|---|---|---|
+| 1 | Rust puro: tocar um arquivo de áudio | **Concluído** (toca arquivo completo; decoder e player em módulos) |
+| 2 | Alterar velocidade/BPM em tempo real (time-stretch, sem mudar o tom) | **Em andamento** (WSOLA implementado; teste de escuta ok em 2026-11-07, sem estalos; falta medir latência: T015) |
+| 3 | API Rust limpa e pequena | Pendente |
+| 4 | Binding PyO3 + maturin, `import moodulate` funcionando | Pendente |
+| 5 | Demo com OpenCV controlando o áudio | Pendente |
+| 6 | README, GIF da demo e repositório organizado | Pendente |
+
+Depois do marco 6: recursos extras de mixagem (ver `escopo.md`).
+
+## Marco 2
+
+- Spec, plano e tarefas: `specs/001-realtime-time-stretch/`. Decisões D-10 a D-14.
+- Critério de pronto: mudar o BPM durante a reprodução sem alterar o tom e sem estalos audíveis (validar com `quickstart.md`).
+
+## Critério de pronto do MVP
+
+Uma pessoa do grupo roda a demo do marco 5 em Python e controla o áudio pela webcam.

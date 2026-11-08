@@ -133,4 +133,3 @@ pub fn load_music(path: &str) -> RawAudio {
     }
     RawAudio::new(full_audio, sample_rate, channel_count)
 }
-

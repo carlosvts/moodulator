@@ -6,4 +6,3 @@ fn main() {
     let path = args.get(1).expect("[ERR] no path for music file");
     play_file(path);
 }
-
