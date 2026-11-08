@@ -5,8 +5,8 @@ Ajustáveis, sem datas fixas. Um por vez.
 | # | Marco | Estado |
 |---|---|---|
 | 1 | Rust puro: tocar um arquivo de áudio | **Concluído** (toca arquivo completo; decoder e player em módulos) |
-| 2 | Alterar velocidade/BPM em tempo real (time-stretch, sem mudar o tom) | **Em andamento** (WSOLA implementado; teste de escuta ok em 2026-11-07, sem estalos; falta medir latência: T015) |
-| 3 | API Rust limpa e pequena | Pendente |
+| 2 | Alterar velocidade/BPM em tempo real (time-stretch, sem mudar o tom) | **Concluído** (WSOLA; teste de escuta ok em 2026-11-07; latência estimada em ~76 ms, D-15) |
+| 3 | API Rust limpa e pequena | **Próximo** |
 | 4 | Binding PyO3 + maturin, `import moodulate` funcionando | Pendente |
 | 5 | Demo com OpenCV controlando o áudio | Pendente |
 | 6 | README, GIF da demo e repositório organizado | Pendente |

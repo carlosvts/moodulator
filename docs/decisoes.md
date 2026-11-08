@@ -49,6 +49,9 @@ Um handle clonável (`Speed`, wrapper de `Arc<AtomicU32>`) é passado ao play, q
 ### D-14 — WSOLA roda dentro do callback de áudio (2026-11-07)
 Lê do áudio já decodificado em memória, com buffers pré-alocados. Sem thread produtora nem ring buffer. Motivo: sem dependência extra e menor latência.
 
+### D-15 — TIM-001 aceito por estimativa no marco 2 (2026-11-07)
+A latência pedido→audível fica estimada (~76 ms ≤ 100 ms), sem medição: medir exigiria mudar a API ou quebrar D-06. Revisitar no marco 5, quando a latência ponta a ponta (webcam → áudio) importar.
+
 ## Em aberto (não assumir)
 
 - **API de controle**: a inclinação é uma struct ou enum para controlar a reprodução; formato exato não decidido.

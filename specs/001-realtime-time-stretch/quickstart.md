@@ -16,3 +16,8 @@ Esperado:
 - `play_speed 1.5`: duração ≈ original ÷ 1,5; voz no mesmo tom (SC-001, SC-002).
 - `speed_sweep`: mudanças deslizam (~200 ms), sem estalos/cortes; fase de 30 Hz sem falhas (SC-003, SC-004, TIM-001/002).
 - Checklist de escuta: EVAL-001..003 na spec.
+
+## Resultado (2026-11-07)
+
+- Teste de escuta (Carlos): `play_speed 1.5` e `speed_sweep` sem estalos nem cortes.
+- Latência TIM-001: **estimada**, não medida (D-15): ≤ 23 ms (espera do hop) + ≤ 23 ms (hop tocando) + ≤ 30 ms (buffer do dispositivo, assumido) ≈ **76 ms ≤ 100 ms**.

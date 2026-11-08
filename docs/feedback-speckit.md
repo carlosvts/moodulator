@@ -16,3 +16,4 @@ Observações coletadas ao usar o `speckit-hri` no moodulate.
 - Os templates são em inglês; o projeto documenta em português. A spec mistura os dois (cabeçalhos em inglês).
 - `/speckit-tasks` exige 1 tarefa de implementação + 1 de verificação para **todo** ID HRI, inclusive os "n/a". Resolvi com uma tarefa única de "confirmar n/a" (T017), mas a regra não prevê esse caso.
 - O plano cobre bem o que é HRI, mas não tem lugar para "decisões de design que precisam do dono" (ex.: forma da API, onde o DSP roda). Tive que perguntar fora do fluxo.
+- O princípio V pede timing "verificado por medição", mas para uma lib o ponto de medição pode estar atrás da API. O kit não diz se uma estimativa justificada é aceitável; registrei como D-15.

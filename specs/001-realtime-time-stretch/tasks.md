@@ -30,7 +30,7 @@
 
 ## Phase 5: HRI Verification
 
-- [ ] T015 [HRI:TIM-001] Medir/estimar latência no `speed_sweep` (tamanho do buffer do cpal + hop) e registrar em `quickstart.md`
+- [x] T015 [HRI:TIM-001] Medir/estimar latência no `speed_sweep` (tamanho do buffer do cpal + hop) e registrar em `quickstart.md`
 - [x] T016 [HRI:EVAL-001] [HRI:EVAL-002] [HRI:EVAL-003] [HRI:CTRL-001] [HRI:CTRL-002] Teste de escuta (Carlos) seguindo `quickstart.md` — **manual**
 - [x] T017 [HRI:PRIV-001] [HRI:PRIV-002] [HRI:PRIV-003] [HRI:SAFE-002] [HRI:AUD-004] [HRI:AUD-005] [HRI:AUD-006] Confirmar que continuam n/a (nenhum dado de pessoa, nenhum mapeamento de estado)
 
