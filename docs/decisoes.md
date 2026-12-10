@@ -89,7 +89,24 @@ Opções inválidas em `PlayerOptions` → `Err(InvalidOption)`. `Finished` é t
 Marco 3 fechado com `control_demo` ok e latência medida (~68 ms pior caso, fecha D-15). Ficam pendentes: medir o pior tempo de chamada (`speed_sweep`, SC-001) e confirmar por escuta a ausência de estalos em pause/seek/loop. O teste com colegas (T016) vai para o marco 4, com a API em Python.
 Atualização (2026-12-10): pendências fechadas — pior chamada 111,5 µs; sem estalos em pause/seek/loop. Observado: com fone Bluetooth a latência do dispositivo sobe para ~200 ms (alto-falante: ~18 ms); a meta de 100 ms (TIM-001) pressupõe saída de baixa latência.
 
+### D-28 — Nome único `moodulator` (2026-12-10)
+Crate, repositório e módulo Python usam o mesmo nome: `import moodulator` (fecha o item em aberto sobre o nome). A origem continua "mood + modulate".
+
+### D-29 — Dispositivo perdido (2026-12-10)
+Detecção em duas camadas: (a) watchdog — o callback incrementa um contador atômico e a thread de áudio verifica se ele anda (limiar no plano, proposta ~500 ms); (b) callback de erro do cpal com dispositivo indisponível. Qualquer uma leva ao novo estado terminal `PlaybackState::DeviceLost` e libera `wait()`.
+
+### D-30 — `rewind_on_end` (2026-12-10)
+Nova opção em `PlayerOptions` (padrão `false`): ao chegar no fim sem loop, o player volta para `Paused` em 0 s, esperando um `play()`. Sem a opção, `Finished` continua terminal (D-26 mantido).
+
+### D-31 — `wait` com timeout (2026-12-10)
+Rust: mantém `wait()` e adiciona `wait_timeout(Duration) -> bool` (`true` se terminou). Python: `wait(timeout=None) -> bool`.
+
+### D-32 — Padrão das mensagens (2026-12-10)
+Avisos e erros da lib vão crus para o stderr, via helper interno, no formato `MOODULATOR[WARN]: msg` / `MOODULATOR[ERR]: msg`. Sem emoji (portabilidade futura para Windows/macOS).
+
+### D-33 — Adiados da review de 2026-12-10
+Compatibilidade de configuração do dispositivo (canais/sample rate exatos; Windows/macOS) fica para depois. Otimizações (WSOLA lento em debug, clipping com volume > 1, mensagens de `set_bpm`, decoder sem contador de erros, posição adiantada) não entram agora.
+
 ## Em aberto (não assumir)
 
-- **Nome do repositório vs. nome da lib**: o repo é `github.com/carlosvts/moodulator`; a lib se chama `moodulate`. Confirmar se é intencional.
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

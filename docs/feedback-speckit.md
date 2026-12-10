@@ -1,6 +1,6 @@
 # Feedback do spec kit de HRI
 
-Observações coletadas ao usar o `speckit-hri` no moodulate.
+Observações coletadas ao usar o `speckit-hri` no moodulator.
 
 ## 2026-11-07 — Kit não inicializado num projeto já em andamento
 

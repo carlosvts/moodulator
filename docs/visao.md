@@ -2,7 +2,7 @@
 
 ## Resumo
 
-**moodulate** (mood + modulate) é uma biblioteca em Rust de mixagem de áudio, com bindings para Python via PyO3. Mixa qualquer áudio (músicas e áudio em geral), mas a construção é guiada por **HRI**.
+**moodulator** (mood + modulate) é uma biblioteca em Rust de mixagem de áudio, com bindings para Python via PyO3. Mixa qualquer áudio (músicas e áudio em geral), mas a construção é guiada por **HRI**.
 
 ## Problema / motivação
 
@@ -25,13 +25,13 @@ Inspirada na mixagem de áudio do projeto Moktak (via attention-aware-toy), mas 
 
 ## Identidade
 
-- Nome: **moodulate**. Não usar "Lain": é marca registrada, e Lain continua sendo o nome do projeto separado em C (lain-audio).
+- Nome: **moodulator**. Não usar "Lain": é marca registrada, e Lain continua sendo o nome do projeto separado em C (lain-audio).
 - Mascote: vaca em pixel art.
 
 ## Relação com o lain-audio
 
-São projetos **separados**. O lain-audio (C) nasceu para estudo de DSP; o moodulate é a lib em Rust, maior e voltada a HRI.
+São projetos **separados**. O lain-audio (C) nasceu para estudo de DSP; o moodulator é a lib em Rust, maior e voltada a HRI.
 
 ## Contexto de uso do autor
 
-O Carlos vem de C/C++ e está aprendendo Rust escrevendo o código à mão. O moodulate também é o primeiro caso de uso do spec kit de HRI dele (SDD para o software, não para o robô), usado para acelerar o desenvolvimento com IA e testar a viabilidade do kit.
+O Carlos vem de C/C++ e está aprendendo Rust escrevendo o código à mão. O moodulator também é o primeiro caso de uso do spec kit de HRI dele (SDD para o software, não para o robô), usado para acelerar o desenvolvimento com IA e testar a viabilidade do kit.

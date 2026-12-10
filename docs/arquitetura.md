@@ -5,7 +5,7 @@ Descreve o que já foi decidido; o que está em aberto aparece marcado.
 ## Estrutura do pacote
 
 ```
-moodulate/
+moodulator/
 ├── Cargo.toml
 ├── src/
 │   ├── lib.rs        # pub mod player; pub mod error; o resto é interno (D-24)
@@ -36,7 +36,7 @@ A velocidade chega por `stretch::Speed` (f32 em `AtomicU32`, D-11/D-13): outra t
 |---|---|---|
 | cpal | saída de áudio | controle direto sobre os samples |
 | symphonia | decodificação | idem; evita rodio |
-| pyo3 + maturin | bindings Python (marco 4) | `import moodulate` |
+| pyo3 + maturin | bindings Python (marco 4) | `import moodulator` |
 
 ## API (marco 3)
 

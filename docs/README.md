@@ -1,4 +1,4 @@
-# docs/ — moodulate
+# docs/ — moodulator
 
 Índice da documentação do projeto.
 
