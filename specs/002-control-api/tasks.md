@@ -33,7 +33,7 @@
 
 ## Phase 6: HRI Verification
 
-- [x] T015 [HRI:TIM-001] [HRI:TIM-003] Rodar `speed_sweep`/`control_demo`, registrar latência medida e pior tempo de chamada em `quickstart.md` (fecha D-15) — latência medida; pior tempo de chamada do `speed_sweep` **não medido** (pendente)
+- [x] T015 [HRI:TIM-001] [HRI:TIM-003] Rodar `speed_sweep`/`control_demo`, registrar latência medida e pior tempo de chamada em `quickstart.md` (fecha D-15) — latência medida; pior tempo de chamada 111,5 µs (2026-12-10)
 - [ ] T016 [HRI:EVAL-001] [HRI:EVAL-002] [HRI:EVAL-003] Teste com 1–2 colegas — **manual**; adiado para o marco 4 (público real usa Python, D-27)
 - [x] T017 [HRI:PRIV-001] [HRI:PRIV-002] [HRI:PRIV-003] [HRI:SAFE-003] [HRI:AUD-004] [HRI:AUD-005] [HRI:AUD-006] [HRI:FAIL-001] Confirmar n/a / comportamento padrão
 

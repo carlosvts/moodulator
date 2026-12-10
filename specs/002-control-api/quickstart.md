@@ -21,3 +21,9 @@ Esperado:
 - Pause/resume na mesma posição; seek 30 s ok; 100× volume acima do teto → 1 aviso, contador 100; seek 99999 limitado; loop 155,1 s → 0,5 s; `set_bpm` sem BPM → `Err(BpmUnknown)`; comando após stop → 1 aviso.
 - **Latência medida** (fecha D-15): buffer 512 frames (~11,6 ms), dispositivo **17–22 ms**, 0 erros de stream. Pior caso (velocidade): ≤ 46 ms (WSOLA) + 22 ms ≈ **68 ms ≤ 100 ms**.
 - Pendente: pior tempo de chamada (`speed_sweep`, SC-001/TIM-003) e confirmação auditiva de ausência de estalos em pause/seek/loop.
+
+## Resultado (2026-12-10, `control_demo` + `speed_sweep`)
+
+- `control_demo` (sem BPM e com BPM 120): tudo como esperado; `set_bpm(140)` com BPM 120 → velocidade 1,17. **Sem estalos audíveis** em pause/resume, seek e loop (confirmado por escuta).
+- `speed_sweep`: **pior tempo de chamada 111,5 µs** (≤ 1 ms, fecha SC-001/TIM-003); 0 erros de stream.
+- Latência por saída: alto-falante interno **17–21 ms**; fone **Bluetooth ~200–205 ms** (latência do próprio dispositivo/codec, informada pelo servidor de áudio, não da lib). Pior caso com Bluetooth ≈ 46 + 205 ≈ 250 ms > 100 ms: TIM-001 só vale com saída de baixa latência (cabo/alto-falante).

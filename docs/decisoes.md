@@ -87,6 +87,7 @@ Opções inválidas em `PlayerOptions` → `Err(InvalidOption)`. `Finished` é t
 
 ### D-27 — Fechamento do marco 3 (2026-11-07)
 Marco 3 fechado com `control_demo` ok e latência medida (~68 ms pior caso, fecha D-15). Ficam pendentes: medir o pior tempo de chamada (`speed_sweep`, SC-001) e confirmar por escuta a ausência de estalos em pause/seek/loop. O teste com colegas (T016) vai para o marco 4, com a API em Python.
+Atualização (2026-12-10): pendências fechadas — pior chamada 111,5 µs; sem estalos em pause/seek/loop. Observado: com fone Bluetooth a latência do dispositivo sobe para ~200 ms (alto-falante: ~18 ms); a meta de 100 ms (TIM-001) pressupõe saída de baixa latência.
 
 ## Em aberto (não assumir)
 
