@@ -107,6 +107,9 @@ Avisos e erros da lib vão crus para o stderr, via helper interno, no formato `M
 ### D-33 — Adiados da review de 2026-12-10
 Compatibilidade de configuração do dispositivo (canais/sample rate exatos; Windows/macOS) fica para depois. Otimizações (WSOLA lento em debug, clipping com volume > 1, mensagens de `set_bpm`, decoder sem contador de erros, posição adiantada) não entram agora.
 
+### D-34 — Plano do 003-enhancing (2026-12-10)
+Limiares do watchdog: 500 ms parado (2 s antes do primeiro callback); ajustáveis se der falso positivo. Correção junto: `stop` com callback morto termina em `Stopped` (antes ficava `Playing`). Aceita a quebra de compatibilidade (`DeviceLost` no enum, campo novo em `PlayerOptions`). Mensagens via macros internas em `src/log.rs`.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.
