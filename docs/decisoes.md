@@ -110,6 +110,26 @@ Compatibilidade de configuração do dispositivo (canais/sample rate exatos; Win
 ### D-34 — Plano do 003-enhancing (2026-12-10)
 Limiares do watchdog: 500 ms parado (2 s antes do primeiro callback); ajustáveis se der falso positivo. Correção junto: `stop` com callback morto termina em `Stopped` (antes ficava `Playing`). Aceita a quebra de compatibilidade (`DeviceLost` no enum, campo novo em `PlayerOptions`). Mensagens via macros internas em `src/log.rs`.
 
+### D-35 — Binding em crate separado num workspace (2026-12-15)
+Cargo workspace: o core continua sem pyo3; o binding (pyo3 + maturin) fica num crate próprio. Motivo: `cargo test` do core não depende de Python e o core não ganha `#[cfg]` de binding.
+
+### D-36 — API Python espelha a Rust 1:1 (2026-12-15)
+Mesmos nomes e métodos do contrato `specs/002-control-api/contracts/rust-api.md` (`set_speed`, `play`, `status()`...), sem properties. Motivo: uma documentação só; o 002 já foi desenhado para mapear 1:1. Inclui `wait(timeout=None) -> bool` (D-31).
+
+### D-37 — Erros como hierarquia de exceções (2026-12-15)
+Exceção base `MoodulatorError` e subclasses por tipo de erro, para permitir `except` específico. Nomes e mapeamento a partir de `MoodError` ficam no plano.
+
+### D-38 — Distribuição por wheel abi3 (2026-12-15)
+No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86_64, manylinux) gerada à mão para os colegas, que instalam só com `pip`, sem Rust. PyPI depois, quando o projeto crescer (marco 6 ou além). Python mínimo do abi3: **3.10** (padrão do Ubuntu 22.04, ainda com suporte).
+
+### D-39 — Plano do 004-python-binding (2026-12-15)
+- Workspace: core continua na raiz; binding em `moodulator-py/` (`default-members = ["."]`, `cargo test` na raiz sem Python).
+- Opções: `PlayerOptions(...)` + `Player.open_with(path, options)`, 1:1 com o Rust (sem kwargs no `open`).
+- Exceções: 5 categorias sob `MoodulatorError` — `FileError`, `FormatError`, `DeviceError`, `BpmUnknownError`, `InvalidOptionError`.
+- Testes Python com `pytest` (só no venv de desenvolvimento).
+- Wheel gerada localmente por enquanto; compatibilidade com glibc mais antiga (manylinux) e uso por outras pessoas só a partir da primeira versão.
+- O teste com colegas (D-27) sai do marco 4 e vai para a primeira versão; o marco 4 fecha com a validação técnica do Carlos.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.
