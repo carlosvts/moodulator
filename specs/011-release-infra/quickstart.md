@@ -43,4 +43,6 @@ GitHub, 2026-12-15:
   - 2ª tentativa: tag → Release de pré-lançamento em **~5 min**, com `moodulator-0.1.0rc1-cp310-abi3-manylinux_2_28_x86_64.whl` (1,5 MB) e `..._aarch64.whl` (1,4 MB). `verify` ok nas duas arquiteturas: Python 3.10 e 3.13 limpos, smoke completo (inclusive a máquina de estados no aarch64), `DeviceError` sem placa de som, e a dica quando falta a ALSA.
   - Tag `v0.1.1-rc.1` com versão `0.1.0-rc.1`: `version` falha com "a tag ... não bate", resto pulado, nenhuma Release.
   - Rerun do job `release` com a Release já existente: "a release with the same tag name already exists", nada sobrescrito.
+- **SC-005 (estimativa)**: a API de cobrança precisa do escopo `user` no `gh` (não pedi). Pela duração dos jobs (cobrança por job, arredondada para cima): checagem de PR/main ≈ 4 min cobrados (2 jobs de ~1–2 min); lançamento ≈ 20 min (2 do CI + 2 builds de ~2,5 + 2 verificações de ~0,5 + publicação, cada um arredondado). Mês típico: 60 × 4 + 2 × 20 ≈ **280 min ≈ 14 %** da cota Free (2.000), folga ~86 % (meta ≥ 30 %). O valor real fica em Settings → Billing.
+- Merge do PR #1 em `main` (a442673): CI do `main` verde.
 - Pendente: 3 (instalação limpa com som, Carlos) e 4 (lançar 0.1.0).
