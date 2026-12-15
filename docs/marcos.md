@@ -17,6 +17,7 @@ Depois do marco 6: recursos extras de mixagem (ver `escopo_mvp.md`).
 | Pós-6 | Feature | Estado |
 |---|---|---|
 | 006 | Filtro de timbre (`specs/006-tone-filter`, D-43): `set_tone`/`set_resonance`, Python e demo (eixo horizontal) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok; pendente: demo ao vivo no Fedora (T034) |
+| 007 | Pitch shift (`specs/007-pitch-shift`, D-44): `set_pitch(ratio)` 0,5..2,0, reamostrador próprio, velocidade vence no conflito, Python e demo (pinça) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok; pendente: demo ao vivo no Fedora com calibração da pinça (T034) |
 
 ## Marco 2
 

@@ -19,9 +19,9 @@
 Escolhida primeiro: **filtro de timbre** (`specs/006-...`). As demais ficam aqui até o Carlos escolher:
 
 - Detecção automática de BPM (para `set_bpm` sem informar o BPM original).
-- Pitch shift (mudar o tom sem mudar a velocidade).
+- Pitch shift (mudar o tom sem mudar a velocidade): **em andamento**, `specs/007-pitch-shift` (D-44).
 - Múltiplas faixas / stems, crossfade entre músicas.
-- Helper de máquina de estados em Python (D-16): estados → parâmetros, com transições suaves e histerese.
+- Helper de máquina de estados em Python (D-16): estados → parâmetros, com transições suaves e histerese. **Por último** (Carlos, 2026-12-15).
 - Nó ROS 2 expondo o player (tópicos/serviços).
 - Novas demos: presença/distância, gesto → timbre, expressão → BPM (esta infere emoção: princípio III).
 - CI (GitHub Actions) + wheel manylinux + PyPI (D-38; exige licença).

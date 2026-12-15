@@ -27,6 +27,9 @@ STATUS_FIELDS = {
     "resonance": float,
     "tone_clamps": int,
     "resonance_clamps": int,
+    "pitch_target": float,
+    "pitch": float,
+    "pitch_clamps": int,
 }
 
 

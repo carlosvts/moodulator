@@ -4,6 +4,7 @@
 //! Spec: specs/001-realtime-time-stretch e 002-control-api. Decisões: D-10, D-11, D-14, D-21.
 
 use crate::decoder::RawAudio;
+use crate::resample::FrameSource;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -84,6 +85,8 @@ pub(crate) struct Wsola {
     ramp_target: f32,
     ramp_step: f32,
     ramp_hops: f32,
+    /// Tom atual (007): estica por velocidade ÷ tom; o reamostrador compensa.
+    pitch: f32,
 }
 
 impl Wsola {
@@ -126,6 +129,7 @@ impl Wsola {
             ramp_target: current,
             ramp_step: 0.0,
             ramp_hops,
+            pitch: 1.0,
         }
     }
 
@@ -303,12 +307,29 @@ impl Wsola {
         }
 
         self.prev_start = start;
-        // A entrada anda HOP * velocidade; a saída sempre anda HOP.
-        self.ana_pos += HOP as f64 * self.current as f64;
+        // A entrada anda HOP * velocidade ÷ tom; a saída sempre anda HOP.
+        // O reamostrador lê esta saída `tom` vezes mais rápido (007).
+        // Faixa do WSOLA (SAFE-001): 0,25..4, qualquer que seja o pedido.
+        let stretch = (self.current / self.pitch).clamp(Speed::MIN, Speed::MAX);
+        self.ana_pos += HOP as f64 * stretch as f64;
         if self.looping && self.ana_pos >= self.frames as f64 {
             // Loop: a entrada dá a volta; a busca do WSOLA alinha o fim com o começo.
             self.ana_pos -= self.frames as f64;
         }
+    }
+}
+
+impl FrameSource for Wsola {
+    fn next_sample(&mut self) -> f32 {
+        Wsola::next_sample(self)
+    }
+    fn set_pitch(&mut self, pitch: f32) {
+        if pitch.is_finite() && pitch > 0.0 {
+            self.pitch = pitch;
+        }
+    }
+    fn is_finished(&self) -> bool {
+        Wsola::is_finished(self)
     }
 }
 

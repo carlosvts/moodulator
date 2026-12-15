@@ -28,3 +28,9 @@ Observações coletadas ao usar o `speckit-hri` no moodulator.
 
 - O marco 6 foi feito sem spec/plano/tarefas, por escolha do Carlos: é trabalho de documentação e identidade visual, sem comportamento novo. O kit não diz quando uma feature é "pequena demais" para o fluxo completo; um caminho curto (ex.: só checklist) ajudaria.
 - No 005 (demo com câmera), o Signal Contract e o PRIV- funcionaram bem; a seção HRI pegou o indicador de câmera ativa e o "nada gravado" antes da implementação.
+
+## 2026-12-15 — 006 (filtro de timbre) e 007 (pitch shift)
+
+- No 007, uma decisão técnica do plano mudou na implementação: o reamostrador ficou **sem atraso** (lê adiantado da fonte), em vez do atraso fixo de 33 amostras do plano. O `/speckit-implement` não tem passo para "desvio do plano"; registrei à mão no research, plan, spec e tasks. Um campo "Desvios" no quickstart/resultado, ou uma regra no implement, ajudaria.
+- Metas de desempenho (SC-007) definidas na spec antes de se conhecer o custo real da técnica (o time-stretch dobra o trabalho com tom alto). Foi preciso revisar o SC no plano com o OK do Carlos. O kit poderia sugerir marcar metas de CPU como "a confirmar no plano".
+- O SC-007 só ficou confiável com um A/B intercalado contra o commit anterior (worktree temporário): números absolutos variam ±10 % entre execuções no WSL. Vale o kit recomendar A/B para metas de "+X % de custo".

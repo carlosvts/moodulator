@@ -8,6 +8,7 @@
 
 use crate::filter::{RESONANCE_MIN, Ramp, ToneFilter};
 use crate::player::PlaybackState;
+use crate::resample::{Resampler, effective_target};
 use crate::stretch::{Speed, Wsola};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -146,6 +147,8 @@ pub(crate) struct Shared {
     pub(crate) tone_target: AtomicF32,
     /// Ressonância (Q) pedida.
     pub(crate) resonance_target: AtomicF32,
+    /// Tom pedido, 0,5..2 (007).
+    pub(crate) pitch_target: AtomicF32,
     pub(crate) looping: AtomicBool,
     /// Segundos; NaN = nenhum seek pendente.
     pub(crate) seek_request: AtomicF64,
@@ -156,6 +159,8 @@ pub(crate) struct Shared {
     pub(crate) speed_now: AtomicF32,
     pub(crate) volume_now: AtomicF32,
     pub(crate) tone_now: AtomicF32,
+    /// Tom efetivo (rampa + regra de conflito).
+    pub(crate) pitch_now: AtomicF32,
     pub(crate) buffer_frames: AtomicU32,
     /// ms; NaN = desconhecido.
     pub(crate) latency_ms: AtomicF32,
@@ -173,6 +178,9 @@ pub(crate) struct Shared {
     pub(crate) seek_limit: LimitTracker,
     pub(crate) tone_limit: LimitTracker,
     pub(crate) resonance_limit: LimitTracker,
+    pub(crate) pitch_limit: LimitTracker,
+    /// Tom impossível com a velocidade pedida (só aviso, D-44).
+    pub(crate) pitch_conflict: LimitTracker,
     pub(crate) terminal_warned: AtomicBool,
 
     // Fim da reprodução (thread de áudio -> wait()). O callback nunca usa.
@@ -201,6 +209,7 @@ impl Shared {
             volume_target: AtomicF32::new(volume),
             tone_target: AtomicF32::new(0.0),
             resonance_target: AtomicF32::new(RESONANCE_MIN),
+            pitch_target: AtomicF32::new(1.0),
             looping: AtomicBool::new(looping),
             seek_request: AtomicF64::new(f64::NAN),
             state: AtomicU8::new(PlaybackState::Paused.to_u8()),
@@ -208,6 +217,7 @@ impl Shared {
             speed_now: AtomicF32::new(1.0),
             volume_now: AtomicF32::new(volume),
             tone_now: AtomicF32::new(0.0),
+            pitch_now: AtomicF32::new(1.0),
             buffer_frames: AtomicU32::new(0),
             latency_ms: AtomicF32::new(f32::NAN),
             stream_errors: AtomicU64::new(0),
@@ -218,6 +228,8 @@ impl Shared {
             seek_limit: LimitTracker::new(),
             tone_limit: LimitTracker::new(),
             resonance_limit: LimitTracker::new(),
+            pitch_limit: LimitTracker::new(),
+            pitch_conflict: LimitTracker::new(),
             terminal_warned: AtomicBool::new(false),
             done: Mutex::new(false),
             done_cv: Condvar::new(),
@@ -249,6 +261,8 @@ pub(crate) struct Engine {
     volume: Ramp,
     /// Filtro de timbre, depois do WSOLA e antes do volume (FR-008).
     tone: ToneFilter,
+    /// Pitch shift: lê o WSOLA `tom` vezes mais rápido (007).
+    resampler: Resampler,
     /// Seek esperando o fade-out terminar (em frames).
     pending_seek: Option<usize>,
 }
@@ -263,6 +277,8 @@ impl Engine {
             shared.tone_target.load(),
             shared.resonance_target.load(),
         );
+        let pitch = effective_target(shared.pitch_target.load(), shared.speed.get());
+        let resampler = Resampler::new(shared.sample_rate, channels.max(1), pitch);
         Self {
             shared,
             wsola,
@@ -272,6 +288,7 @@ impl Engine {
             fade_step: 1.0 / (FADE_SECONDS * rate).max(1.0),
             volume,
             tone,
+            resampler,
             pending_seek: None,
         }
     }
@@ -304,6 +321,11 @@ impl Engine {
             self.shared.tone_target.load(),
             self.shared.resonance_target.load(),
         );
+        // Velocidade vence (D-44); o reamostrador limita de novo (SAFE-001).
+        self.resampler.set_target(effective_target(
+            self.shared.pitch_target.load(),
+            self.shared.speed.get(),
+        ));
 
         // 2. Gera frame a frame.
         let mut written = 0;
@@ -322,8 +344,9 @@ impl Engine {
                 // Já está mudo: aplica o que estava esperando o fade-out.
                 if let Some(f) = self.pending_seek.take() {
                     self.wsola.seek(f);
-                    // Som mudo: zera o filtro para não carregar o estado de outro trecho.
+                    // Som mudo: zera filtro e reamostrador (estado de outro trecho).
                     self.tone.reset_state();
+                    self.resampler.reset();
                 }
                 match request {
                     Request::Stop => self.state = PlaybackState::Stopped,
@@ -340,14 +363,12 @@ impl Engine {
             // Tocando (ou no meio de um fade): avança o WSOLA.
             self.state = PlaybackState::Playing;
             let gain = self.fade * self.volume.tick();
-            for s in frame.iter_mut() {
-                *s = self.wsola.next_sample();
-            }
+            self.resampler.next_frame(&mut self.wsola, frame);
             self.tone.process_frame(frame);
             for s in frame.iter_mut() {
                 *s = (*s * gain).clamp(-1.0, 1.0);
             }
-            if self.wsola.is_finished() {
+            if self.resampler.is_finished() {
                 if self.shared.rewind_on_end {
                     self.rewind();
                 } else {
@@ -366,6 +387,7 @@ impl Engine {
     fn rewind(&mut self) {
         self.wsola.seek(0);
         self.tone.reset_state();
+        self.resampler.reset();
         self.pending_seek = None;
         // O fim natural do WSOLA já é silêncio; fade 0 faz o próximo play entrar com fade-in.
         self.fade = 0.0;
@@ -389,6 +411,7 @@ impl Engine {
         s.speed_now.store(self.wsola.current_speed());
         s.volume_now.store(self.volume.current);
         s.tone_now.store(self.tone.current_tone());
+        s.pitch_now.store(self.resampler.current_pitch());
         s.state.store(self.state.to_u8(), Ordering::Release);
     }
 }
@@ -828,5 +851,245 @@ mod tests {
         let extra = (with / base - 1.0) * 100.0;
         println!("callback sem filtro {base:.4} s, com filtro {with:.4} s: +{extra:.1} %");
         assert!(extra <= 10.0, "filtro custa +{extra:.1} %");
+    }
+
+    /// Frequência dominante perto de `expected` (±6 %), por DFT em passos de 1 Hz.
+    fn dominant_freq(x: &[f32], expected: f32) -> f32 {
+        let fs = RATE as f32;
+        let lo = (expected * 0.94) as i32;
+        let hi = (expected * 1.06) as i32;
+        (lo..=hi)
+            .map(|f| (f as f32, crate::resample::tests::dft_mag(x, f as f32, fs)))
+            .fold((0.0, 0.0), |best, c| if c.1 > best.1 { c } else { best })
+            .0
+    }
+
+    fn pitched_engine(seconds: f32, speed: f32, pitch: f32) -> (Engine, Arc<Shared>) {
+        let (e, shared) = engine(sine_input(440.0, seconds), 1.0);
+        shared.speed.set(speed);
+        shared.pitch_target.store(pitch);
+        (e, shared)
+    }
+
+    #[test]
+    fn pitch_changes_frequency_not_tempo() {
+        // SC-002: 440 Hz × tom, em três velocidades.
+        for speed in [0.5f32, 1.0, 2.0] {
+            for (pitch, want) in [(2.0f32, 880.0f32), (0.5, 220.0), (1.5, 660.0)] {
+                let (mut e, shared) = pitched_engine(8.0, speed, pitch);
+                shared.request(Request::Play);
+                run(&mut e, 40); // ~0,46 s: rampa terminada
+                let x = run(&mut e, 44); // ~0,5 s
+                let f = dominant_freq(&x, want);
+                assert!(
+                    (f - want).abs() <= want * 0.01,
+                    "velocidade {speed}, tom {pitch}: {f} Hz (queria {want})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pitch_keeps_position() {
+        // SC-003: com velocidade 1, a posição depois de 10 s é ~10 s, qualquer tom.
+        for pitch in [2.0f32, 0.5] {
+            let (mut e, shared) = pitched_engine(15.0, 1.0, pitch);
+            shared.request(Request::Play);
+            run(&mut e, (10.0 * RATE as f32 / BUF as f32) as usize);
+            let pos = shared.position.load();
+            let expected = (10.0 * RATE as f32 / BUF as f32).floor() * BUF as f32 / RATE as f32;
+            assert!(
+                (pos - expected as f64).abs() < 0.05,
+                "tom {pitch}: posição {pos} vs {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn pitch_end_is_not_cut() {
+        // Fim com tom ≠ 1: Finished, e o áudio toca quase inteiro (duração / velocidade).
+        for pitch in [2.0f32, 0.5] {
+            let (mut e, shared) = engine(dc(1.0), 1.0);
+            shared.pitch_target.store(pitch);
+            shared.request(Request::Play);
+            let out = run(&mut e, 200); // ~2,3 s > 1 s
+            assert_eq!(shared.state(), PlaybackState::Finished, "tom {pitch}");
+            let loud = out.iter().filter(|v| v.abs() > 0.4).count() as f32;
+            let secs = loud / RATE as f32;
+            assert!(
+                (0.93..=1.03).contains(&secs),
+                "tom {pitch}: {secs} s de som"
+            );
+        }
+    }
+
+    #[test]
+    fn pitch_with_rewind_and_loop() {
+        let (mut e, shared) = engine_with(dc(0.5), 1.0, true);
+        shared.pitch_target.store(2.0);
+        shared.request(Request::Play);
+        run(&mut e, 100);
+        assert_eq!(shared.state(), PlaybackState::Paused);
+        assert_eq!(shared.position.load(), 0.0);
+
+        let (mut e, shared) = engine(dc(0.5), 1.0);
+        shared.pitch_target.store(0.5);
+        shared.looping.store(true, Ordering::Relaxed);
+        shared.request(Request::Play);
+        let out = run(&mut e, 300);
+        assert_eq!(shared.state(), PlaybackState::Playing);
+        assert!(out[RATE as usize..].iter().all(|&s| s > 0.4));
+    }
+
+    #[test]
+    fn seek_with_pitch_has_no_jumps() {
+        let (mut e, shared) = engine(dc(10.0), 1.0);
+        shared.pitch_target.store(1.7);
+        shared.request(Request::Play);
+        run(&mut e, 100);
+        shared.seek_request.store(5.0);
+        let mut out = run(&mut e, 10);
+        shared.request(Request::Pause);
+        out.extend(run(&mut e, 5));
+        shared.request(Request::Play);
+        out.extend(run(&mut e, 10));
+        // Depois do seek o WSOLA entra com a rampa da própria janela; com tom 1,7
+        // ela é lida 1,7× mais rápido. É uma rampa suave (inclinação constante),
+        // não um degrau: o limite escala com o tom.
+        let fade_step = 0.5 / (FADE_SECONDS * RATE as f32);
+        assert!(
+            max_jump(&out) <= fade_step * 1.5 * 1.7,
+            "salto {}",
+            max_jump(&out)
+        );
+        // Depois do seek ainda tocam ~20 buffers (~0,23 s).
+        let pos = shared.position.load();
+        assert!((5.0..5.4).contains(&pos), "posição {pos}");
+    }
+
+    #[test]
+    fn speed_wins_pitch_conflict() {
+        // US2 / FAIL-002: velocidade 0,25 com tom 2 → tom efetivo 1, sem salto; volta depois.
+        let (mut e, shared) = pitched_engine(20.0, 1.0, 2.0);
+        shared.request(Request::Play);
+        run(&mut e, 40);
+        assert_eq!(shared.pitch_now.load(), 2.0);
+        shared.speed.set(0.25);
+        let out = run(&mut e, 60);
+        assert_eq!(shared.speed_now.load(), 0.25);
+        assert_eq!(shared.pitch_now.load(), 1.0);
+        assert!(out.iter().all(|s| s.is_finite()));
+        shared.speed.set(1.0);
+        run(&mut e, 60);
+        assert_eq!(shared.pitch_now.load(), 2.0);
+    }
+
+    #[test]
+    fn absurd_pitch_target_is_limited_by_engine() {
+        // SAFE-001/002: alvo gravado direto (sem o Player) fica na faixa; pico no teto.
+        let (mut e, shared) = engine(sine_input(300.0, 5.0), 0.8);
+        shared.pitch_target.store(50.0);
+        shared.request(Request::Play);
+        let out = run(&mut e, 100);
+        assert_eq!(shared.pitch_now.load(), 2.0);
+        assert!(out.iter().all(|s| s.is_finite()));
+        assert!(peak(&out) <= 0.5 * 0.8 + 1e-3, "pico {}", peak(&out));
+        shared.pitch_target.store(f32::NAN);
+        run(&mut e, 40);
+        assert_eq!(
+            shared.pitch_now.load(),
+            1.0,
+            "NaN → regra de conflito devolve 1,0"
+        );
+    }
+
+    #[test]
+    fn pitch_status_ramps() {
+        // US3 / TIM-002.
+        let (mut e, shared) = engine(sine_input(300.0, 3.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 5);
+        shared.pitch_target.store(1.5);
+        run(&mut e, 9); // ~104 ms
+        let mid = shared.pitch_now.load();
+        assert!(mid > 1.1 && mid < 1.4, "meio {mid}");
+        run(&mut e, 12);
+        assert_eq!(shared.pitch_now.load(), 1.5);
+    }
+
+    /// SC-007: custo do pitch shift. Rodar à mão em release:
+    /// `cargo test --release --lib -- --ignored pitch_cpu --nocapture`
+    #[test]
+    #[ignore]
+    fn pitch_cpu() {
+        use crate::resample::{FrameSource, Resampler};
+        const R: u32 = 48_000;
+        const BUFFERS: usize = 2_000;
+        const FRAMES: usize = 512;
+        let samples: Vec<f32> = (0..R as usize * 90 * 2)
+            .map(|i| 0.5 * ((i / 2) as f32 * 0.0577).sin())
+            .collect();
+        let measure = |pitch: f32| {
+            let mut times = Vec::new();
+            for _ in 0..5 {
+                let shared = Arc::new(Shared::new(R, 90.0, 1.0, None, true, false));
+                shared.pitch_target.store(pitch);
+                let audio = RawAudio {
+                    samples: samples.clone(),
+                    sample_rate: R,
+                    channel_count: 2,
+                };
+                let wsola = Wsola::new(audio, shared.speed.clone());
+                let mut e = Engine::new(Arc::clone(&shared), wsola, 2);
+                shared.request(Request::Play);
+                let mut buf = [0.0f32; FRAMES * 2];
+                let t = Instant::now();
+                for _ in 0..BUFFERS {
+                    e.process(&mut buf);
+                }
+                times.push(t.elapsed().as_secs_f64());
+                std::hint::black_box(&buf);
+            }
+            times.sort_by(f64::total_cmp);
+            times[2]
+        };
+
+        // (a) Custo do caminho direto (tom 1) sozinho, com uma fonte trivial.
+        struct Const;
+        impl FrameSource for Const {
+            fn next_sample(&mut self) -> f32 {
+                0.25
+            }
+            fn set_pitch(&mut self, _: f32) {}
+            fn is_finished(&self) -> bool {
+                false
+            }
+        }
+        let mut direct_times = Vec::new();
+        for _ in 0..5 {
+            let mut r = Resampler::new(R, 2, 1.0);
+            let mut src = Const;
+            let mut f = [0.0f32; 2];
+            let t = Instant::now();
+            for _ in 0..BUFFERS * FRAMES {
+                r.next_frame(&mut src, &mut f);
+                std::hint::black_box(&f);
+            }
+            direct_times.push(t.elapsed().as_secs_f64());
+        }
+        direct_times.sort_by(f64::total_cmp);
+        let one = measure(1.0);
+        let direct_share = direct_times[2] / one * 100.0;
+
+        // (b) Tom 2: fração do tempo real.
+        let two = measure(2.0);
+        let audio_secs = (BUFFERS * FRAMES) as f64 / R as f64;
+        let rt = two / audio_secs * 100.0;
+        println!(
+            "tom 1: {one:.4} s (caminho direto = {direct_share:.1} % disso); \
+             tom 2: {two:.4} s para {audio_secs:.1} s de áudio = {rt:.1} % do tempo real"
+        );
+        assert!(direct_share <= 5.0, "tom 1 custa +{direct_share:.1} %");
+        assert!(rt <= 10.0, "tom 2 usa {rt:.1} % do tempo real");
     }
 }

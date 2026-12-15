@@ -1,6 +1,7 @@
 """Demo do marco 5: a altura da mão controla a velocidade da música; com a
 spec 006, a posição horizontal controla o timbre (esquerda abafado, direita
-brilhante; --no-tone desliga).
+brilhante; --no-tone desliga); com a spec 007, a pinça polegar-indicador controla
+o tom (fechada = grave, aberta = agudo; --no-pitch desliga).
 
     python demo/hand_speed.py --music musics/i-wish-you-love.mp3            # webcam 0
     python demo/hand_speed.py --music ... --video demo/videos/mao.mp4      # vídeo
@@ -14,6 +15,7 @@ câmera, MediaPipe, janela e moodulator.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import statistics
 import sys
@@ -31,11 +33,14 @@ from mediapipe.tasks.python import BaseOptions, vision  # noqa: E402
 
 import moodulator  # noqa: E402
 from control import (  # noqa: E402
+    HandPitchController,
     HandSpeedController,
     HandToneController,
+    openness_to_axis,
     palm_center,
     palm_height,
     palm_x,
+    pinch_openness,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -63,6 +68,9 @@ def parse_args(argv=None):
     p.add_argument("--timing", action="store_true", help="mede as etapas e mostra resumo")
     p.add_argument(
         "--no-tone", action="store_true", help="desliga o eixo horizontal (timbre fica no original)"
+    )
+    p.add_argument(
+        "--no-pitch", action="store_true", help="desliga a pinça (tom fica no original)"
     )
     return p.parse_args(argv)
 
@@ -109,6 +117,7 @@ class Timing:
         self.ms = {s: [] for s in self.STAGES}
         self.speeds: list[tuple[float, float]] = []  # (t, velocidade)
         self.tones: list[tuple[float, float]] = []  # (t, timbre)
+        self.pitches: list[tuple[float, float]] = []  # (t, tom)
 
     def add(self, stage: str, seconds: float) -> None:
         self.ms[stage].append(seconds * 1000.0)
@@ -143,10 +152,29 @@ class Timing:
                 marks.append(f"{tone:+.2f}")
                 nxt += 1.0
         print("   timbre a cada 1 s:    ", " ".join(marks))
+        marks, nxt = [], 0.0
+        for t, pitch in self.pitches:
+            if t >= nxt:
+                marks.append(f"{pitch:.2f}")
+                nxt += 1.0
+        print("   tom a cada 1 s:       ", " ".join(marks))
 
 
 def draw_hud(
-    frame, *, mirror, source_label, center, confidence, ctl, speed, tone, tone_on, status, notice
+    frame,
+    *,
+    mirror,
+    source_label,
+    center,
+    confidence,
+    ctl,
+    speed,
+    tone,
+    tone_on,
+    pitch,
+    pitch_on,
+    status,
+    notice,
 ):
     h_img, w_img = frame.shape[:2]
     green, red, white, yellow = (80, 200, 80), (40, 40, 230), (255, 255, 255), (0, 210, 255)
@@ -181,6 +209,11 @@ def draw_hud(
         f"height {ctl.height:.2f}",
         f"speed {speed:.2f} (now {status.speed:.2f})",
         (f"tone {tone:+.2f} (now {status.tone:+.2f})" if tone_on else "tone off (--no-tone)"),
+        (
+            f"pitch x{pitch:.2f} ({12 * math.log2(pitch):+.0f} st, now x{status.pitch:.2f})"
+            if pitch_on
+            else "pitch off (--no-pitch)"
+        ),
         f"player {repr(status.state).split('.')[-1]}",
         "space: pause/play   q/esc: quit",
     ]
@@ -227,6 +260,8 @@ def run(args) -> int:
     ctl = HandSpeedController()
     tone_ctl = HandToneController()
     tone_on = not args.no_tone
+    pitch_ctl = HandPitchController()
+    pitch_on = not args.no_pitch
     is_video = args.video is not None
     mirror = not is_video  # câmera espelhada só na exibição (como um espelho)
     source_label = "VIDEO" if is_video else "CAMERA ON"
@@ -239,6 +274,7 @@ def run(args) -> int:
     device_lost = False
     speed = 1.0
     tone = 0.0
+    pitch = 1.0
 
     player.play()
     log("rodando; espaço pausa/retoma, q ou Esc sai")
@@ -264,9 +300,11 @@ def run(args) -> int:
                 now = time.monotonic() - wall0
                 speed = ctl.update(now, None)
                 tone = tone_ctl.update(now, None) if tone_on else 0.0
+                pitch = pitch_ctl.update(now, None) if pitch_on else 1.0
                 if not device_lost:
                     player.set_speed(speed)
                     player.set_tone(tone)
+                    player.set_pitch(pitch)
                 time.sleep(0.03)
                 if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                     break
@@ -299,18 +337,20 @@ def run(args) -> int:
             )
             d1 = time.perf_counter()
 
-            h = x = center = confidence = None
+            h = x = pinch = center = confidence = None
             if result.hand_landmarks:
                 hand = result.hand_landmarks[0]
                 h = palm_height(hand)
                 # Câmera: como a pessoa vê na janela espelhada (esquerda dela = esquerda).
                 x = palm_x(hand, mirrored=mirror)
+                pinch = openness_to_axis(pinch_openness(hand))
                 center = palm_center(hand)
                 if result.handedness and result.handedness[0]:
                     confidence = result.handedness[0][0].score
 
             speed = ctl.update(t, h)
             tone = tone_ctl.update(t, x) if tone_on else 0.0
+            pitch = pitch_ctl.update(t, pinch) if pitch_on else 1.0
             status = player.status()
             if status.state == moodulator.PlaybackState.DeviceLost:
                 if not device_lost:
@@ -319,6 +359,7 @@ def run(args) -> int:
             if not device_lost:
                 player.set_speed(speed)
                 player.set_tone(tone)
+                player.set_pitch(pitch)
             s1 = time.perf_counter()
 
             if timing:
@@ -328,6 +369,7 @@ def run(args) -> int:
                 timing.add("total", s1 - f0)
                 timing.speeds.append((t, speed))
                 timing.tones.append((t, tone))
+                timing.pitches.append((t, pitch))
 
             view = cv2.flip(frame, 1) if mirror else frame
             notice = "DEVICE LOST" if device_lost else None
@@ -341,6 +383,8 @@ def run(args) -> int:
                 speed=speed,
                 tone=tone,
                 tone_on=tone_on,
+                pitch=pitch,
+                pitch_on=pitch_on,
                 status=status,
                 notice=notice,
             )

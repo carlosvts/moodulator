@@ -63,6 +63,7 @@ def test_initial_tone_from_options():
     try:
         s = p.status()
         assert s.tone_target == -0.5 and s.resonance == 2.0
+        assert s.tone == -0.5  # já antes do primeiro callback
     finally:
         p.stop()
 

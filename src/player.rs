@@ -1,5 +1,5 @@
 // src/player.rs
-//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter.
+//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter; tom: specs/007-pitch-shift.
 //! Decisões: D-16 a D-26. Contrato: specs/002-control-api/contracts/rust-api.md.
 //!
 //! Nada aqui bloqueia, exceto `open` (decodifica o arquivo) e `wait`.
@@ -9,6 +9,8 @@ use crate::decoder::{RawAudio, load_music};
 use crate::engine::{Checked, Engine, LimitTracker, Request, Shared, Watchdog, check};
 use crate::error::MoodError;
 pub use crate::filter::{RESONANCE_MAX, RESONANCE_MIN, TONE_MAX, TONE_MIN};
+use crate::resample::effective_target;
+pub use crate::resample::{PITCH_MAX, PITCH_MIN};
 use crate::stretch::{Speed, Wsola};
 use cpal::{
     ErrorKind,
@@ -86,6 +88,8 @@ pub struct PlayerOptions {
     pub tone: f32,
     /// Ressonância inicial (Q), `RESONANCE_MIN..=RESONANCE_MAX` (0,707..4). Mínimo = sem realce.
     pub resonance: f32,
+    /// Tom inicial como razão de frequência, `PITCH_MIN..=PITCH_MAX` (0,5..2). 1.0 = original (007).
+    pub pitch: f32,
 }
 
 impl Default for PlayerOptions {
@@ -97,6 +101,7 @@ impl Default for PlayerOptions {
             rewind_on_end: false,
             tone: 0.0,
             resonance: RESONANCE_MIN,
+            pitch: 1.0,
         }
     }
 }
@@ -145,6 +150,12 @@ pub struct Status {
     pub tone_clamps: u64,
     /// Pedidos de ressonância limitados ou ignorados.
     pub resonance_clamps: u64,
+    /// Tom pedido (já limitado à faixa), como razão de frequência.
+    pub pitch_target: f32,
+    /// Tom efetivo: com rampa e com a regra de conflito (a velocidade vence).
+    pub pitch: f32,
+    /// Pedidos de tom limitados ou ignorados.
+    pub pitch_clamps: u64,
 }
 
 /// Uma música aberta e seu controle. `Send + Sync`: pode ser usado de qualquer thread.
@@ -177,6 +188,12 @@ impl Player {
         ));
         shared.tone_target.store(options.tone);
         shared.resonance_target.store(options.resonance);
+        shared.pitch_target.store(options.pitch);
+        // O status mostra os valores iniciais já antes do primeiro callback.
+        shared.tone_now.store(options.tone);
+        shared
+            .pitch_now
+            .store(effective_target(options.pitch, shared.speed.get()));
 
         // A thread de áudio monta o stream e avisa se deu certo.
         let (ready_tx, ready_rx) = sync_channel(1);
@@ -256,6 +273,7 @@ impl Player {
             Speed::MAX as f64,
         ) {
             self.shared.speed.set(v as f32);
+            self.check_pitch_conflict();
         }
     }
 
@@ -318,6 +336,41 @@ impl Player {
         }
     }
 
+    /// Tom como razão de frequência, 0.5..=2.0 (±12 semitons; 1.0 = original;
+    /// 2.0 = uma oitava acima). Não muda a velocidade. Rampa de 200 ms.
+    /// Para semitons: `2f32.powf(semitons / 12.0)`.
+    /// Fora da faixa: limita e avisa uma vez. NaN/infinito: ignora e avisa.
+    /// Se velocidade ÷ tom sair de 0.25..=4.0, a velocidade vence: o tom efetivo
+    /// (`Status::pitch`) é limitado e um aviso é emitido uma vez (D-44).
+    pub fn set_pitch(&self, ratio: f32) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        if let Some(v) = limited(
+            &self.shared.pitch_limit,
+            "pitch",
+            ratio as f64,
+            PITCH_MIN as f64,
+            PITCH_MAX as f64,
+        ) {
+            self.shared.pitch_target.store(v as f32);
+            self.check_pitch_conflict();
+        }
+    }
+
+    /// Avisa uma vez quando o tom pedido não cabe com a velocidade pedida.
+    fn check_pitch_conflict(&self) {
+        let pitch = self.shared.pitch_target.load();
+        let speed = self.shared.speed.get();
+        let effective = effective_target(pitch, speed);
+        let conflict = (effective - pitch).abs() > 1e-6;
+        if self.shared.pitch_conflict.record(conflict) {
+            warn!(
+                "pitch {pitch:.3} not possible at speed {speed:.3}; using {effective:.3} (speed wins)"
+            );
+        }
+    }
+
     /// Liga ou desliga o loop.
     pub fn set_looping(&self, looping: bool) {
         if self.ignore_if_terminal() {
@@ -372,6 +425,9 @@ impl Player {
             resonance: s.resonance_target.load(),
             tone_clamps: s.tone_limit.count(),
             resonance_clamps: s.resonance_limit.count(),
+            pitch_target: s.pitch_target.load(),
+            pitch: s.pitch_now.load(),
+            pitch_clamps: s.pitch_limit.count(),
         }
     }
 
@@ -427,6 +483,12 @@ fn validate(options: &PlayerOptions) -> Result<(), MoodError> {
     if !q.is_finite() || !(RESONANCE_MIN..=RESONANCE_MAX).contains(&q) {
         return Err(MoodError::InvalidOption(format!(
             "resonance must be in {RESONANCE_MIN:.3}..={RESONANCE_MAX:.1}, got {q}"
+        )));
+    }
+    let p = options.pitch;
+    if !p.is_finite() || !(PITCH_MIN..=PITCH_MAX).contains(&p) {
+        return Err(MoodError::InvalidOption(format!(
+            "pitch must be in {PITCH_MIN:.1}..={PITCH_MAX:.1}, got {p}"
         )));
     }
     Ok(())
@@ -627,6 +689,18 @@ mod tests {
             },
             PlayerOptions {
                 resonance: f32::INFINITY,
+                ..Default::default()
+            },
+            PlayerOptions {
+                pitch: 3.0,
+                ..Default::default()
+            },
+            PlayerOptions {
+                pitch: 0.1,
+                ..Default::default()
+            },
+            PlayerOptions {
+                pitch: f32::NAN,
                 ..Default::default()
             },
         ];

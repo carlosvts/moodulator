@@ -19,11 +19,12 @@ The core does audio only. Deciding *what* to do (reacting to a face, a hand, a r
 
 - **Time-stretch in real time** (WSOLA): speed 0.25× to 4×, same pitch; or set a target BPM.
 - **Tone filter** in real time: one `tone` knob from -1 (muffled, low-pass) through 0 (original) to +1 (thin/bright, high-pass), plus resonance for a "wah" sound. Gain is compensated, so it never goes above the volume ceiling.
-- **Control API**: play, pause, stop, seek, loop, volume, speed, BPM, tone, resonance, wait with timeout, and a status snapshot (state, position, speed, latency, clamps).
+- **Pitch shift** in real time: pitch ratio 0.5 to 2.0 (±12 semitones) without changing the speed; works together with time-stretch (if the two can't both be met, speed wins). Own windowed-sinc resampler with anti-aliasing; pitch 1.0 is bit-for-bit the original.
+- **Control API**: play, pause, stop, seek, loop, volume, speed, BPM, tone, resonance, pitch, wait with timeout, and a status snapshot (state, position, speed, latency, clamps).
 - **Safe by default**: out-of-range values are clamped (with a single warning), a volume ceiling is set when opening, and changes ramp instead of jumping.
 - **Resilient**: if the audio device disappears (e.g. Bluetooth headphones turned off) the player reports `DeviceLost` instead of hanging.
 - **Python bindings** (PyO3 + maturin): `import moodulator`, same API as Rust, with typed exceptions and stubs for autocompletion.
-- **Hand demo**: raise your hand and the music speeds up, lower it and it slows down; move it left/right to change the tone (OpenCV + MediaPipe, see [`demo/`](demo/)).
+- **Hand demo**: raise your hand and the music speeds up, lower it and it slows down; move it left/right to change the tone; pinch thumb and index finger to change the pitch (OpenCV + MediaPipe, see [`demo/`](demo/)).
 
 Linux only for now (x86_64), via ALSA/PulseAudio/PipeWire.
 
@@ -50,6 +51,7 @@ time.sleep(3)
 player.set_speed(0.75)     # slower
 player.set_tone(-0.6)      # muffled (low-pass); +0.6 = bright; 0 = original
 player.set_resonance(3.0)  # "wah" near the cutoff, 0.707..4
+player.set_pitch(1.5)      # +7 semitones, same speed; 2 ** (st / 12)
 player.wait(5.0)           # wait up to 5 s (Ctrl+C works)
 player.stop()
 ```
@@ -73,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Examples: `cargo run --release --example control_demo song.mp3` (also `play_file`, `play_speed`, `speed_sweep`, `tone_sweep`).
+Examples: `cargo run --release --example control_demo song.mp3` (also `play_file`, `play_speed`, `speed_sweep`, `tone_sweep`, `pitch_sweep`).
 
 ## Hand demo
 
@@ -83,7 +85,7 @@ bash demo/get_model.sh
 python demo/hand_speed.py --music song.mp3 --timing
 ```
 
-Hand at the bottom → 0.5×, middle → 1×, top → 2×. Hand to the left → muffled, center → original, right → bright (`--no-tone` turns this off). No hand → speed and tone back to normal in about 2.5 s. Measured on Linux: about 55–66 ms from camera frame to speed command, about 130 ms estimated from hand to sound. Nothing is recorded or sent anywhere. Details in [`demo/README.md`](demo/README.md).
+Hand at the bottom → 0.5×, middle → 1×, top → 2×. Hand to the left → muffled, center → original, right → bright (`--no-tone` turns this off). Pinch closed → one octave down, half open → original, wide open → one octave up (`--no-pitch` turns this off). No hand → speed, tone and pitch back to normal in about 2.5 s. Measured on Linux: about 55–66 ms from camera frame to speed command, about 130 ms estimated from hand to sound. Nothing is recorded or sent anywhere. Details in [`demo/README.md`](demo/README.md).
 
 ## Audio files
 
@@ -93,7 +95,7 @@ No music ships with the repository. Use your own files (MP3, WAV, FLAC, OGG…);
 
 | Path | What |
 |---|---|
-| `src/` | Rust core: decoder, WSOLA time-stretch, tone filter (SVF), player and audio thread |
+| `src/` | Rust core: decoder, WSOLA time-stretch, tone filter (SVF), pitch resampler (windowed sinc), player and audio thread |
 | `examples/` | Rust examples |
 | `moodulator-py/` | Python bindings (PyO3), stubs, tests, Python example |
 | `demo/` | Hand-height → speed demo (OpenCV + MediaPipe) |
@@ -103,7 +105,7 @@ No music ships with the repository. Use your own files (MP3, WAV, FLAC, OGG…);
 
 ## Status
 
-Milestones 1–5 are done: playback, real-time time-stretch, control API, Python bindings and the webcam demo. Milestone 6 (this README, visuals, repo cleanup) is in progress. After it, the first extra feature is the tone filter (`specs/006-tone-filter`); more ideas are listed in [`docs/escopo_mvp.md`](docs/escopo_mvp.md). See [`docs/marcos.md`](docs/marcos.md).
+Milestones 1–5 are done: playback, real-time time-stretch, control API, Python bindings and the webcam demo. Milestone 6 (this README, visuals, repo cleanup) is in progress. After it come the extra features: tone filter (`specs/006-tone-filter`) and pitch shift (`specs/007-pitch-shift`); more ideas are listed in [`docs/escopo_mvp.md`](docs/escopo_mvp.md). See [`docs/marcos.md`](docs/marcos.md).
 
 ## Development
 

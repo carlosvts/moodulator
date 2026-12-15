@@ -8,4 +8,5 @@ pub mod player;
 mod decoder;
 mod engine;
 mod filter;
+mod resample;
 mod stretch;

@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import control  # noqa: E402
 from control import (  # noqa: E402
     SPEED_MAX,
     SPEED_MIN,
@@ -269,3 +270,77 @@ def test_tone_reacquire_has_no_jump():
         cur = ctl.update(t, 0.95)
         assert abs(cur - prev) <= max_step
         prev = cur
+
+
+# --- Tom pela pinça (spec 007) ------------------------------------------------
+
+
+def _hand(scale, pinch_ratio, cx=0.5, cy=0.5):
+    """Mão sintética: palma (0 -> 9) de tamanho `scale`; pontas 4 e 8 afastadas
+    `pinch_ratio * scale`. Os outros pontos ficam no centro."""
+    from types import SimpleNamespace as P
+
+    pts = [P(x=cx, y=cy) for _ in range(21)]
+    pts[0] = P(x=cx, y=cy + scale / 2)
+    pts[9] = P(x=cx, y=cy - scale / 2)
+    pts[4] = P(x=cx - pinch_ratio * scale / 2, y=cy)
+    pts[8] = P(x=cx + pinch_ratio * scale / 2, y=cy)
+    return pts
+
+
+def test_pinch_openness_ignores_distance_to_camera():
+    near = control.pinch_openness(_hand(0.4, 0.6))
+    far = control.pinch_openness(_hand(0.1, 0.6, cx=0.2))
+    assert near == pytest.approx(0.6)
+    assert far == pytest.approx(0.6)
+    # Landmarks degenerados (palma de tamanho 0) não explodem.
+    assert control.pinch_openness(_hand(0.0, 0.5)) == 0.0
+
+
+def test_axis_to_pitch_mapping():
+    a2p = control.axis_to_pitch
+    assert a2p(0.0) == pytest.approx(0.5)
+    assert a2p(0.5) == 1.0
+    assert a2p(1.0) == pytest.approx(2.0)
+    assert a2p(-3.0) == pytest.approx(0.5) and a2p(9.0) == pytest.approx(2.0)
+    assert a2p(float("nan")) == 1.0
+    # Zona morta: menos de 1 semitom vira o original.
+    assert a2p(0.5 + 0.9 / 24) == 1.0
+    assert a2p(0.5 + 1.1 / 24) > 1.0
+    # Monotônico.
+    vals = [a2p(i / 100) for i in range(101)]
+    assert all(b >= a for a, b in zip(vals, vals[1:]))
+    # Neutro do eixo corresponde a uma abertura dentro da faixa.
+    assert control.openness_to_axis(0.6) == pytest.approx(0.5)
+    assert control.openness_to_axis(float("nan")) == 0.5
+
+
+def test_pinch_jitter_does_not_detune():
+    ctl = control.HandPitchController()
+    rng = random.Random(7)
+    pitches = []
+    for i in range(300):
+        v = 0.5 + rng.uniform(-0.02, 0.02)  # pinça parada com tremor
+        pitches.append(ctl.update(i / 30, v))
+    assert all(p == 1.0 for p in pitches[30:])
+
+
+def test_no_hand_returns_pitch_to_original():
+    ctl = control.HandPitchController()
+    t = 0.0
+    for _ in range(60):
+        ctl.update(t, 1.0)
+        t += 1 / 30
+    assert ctl.update(t, 1.0) == pytest.approx(2.0, abs=0.05)
+    lost = t
+    while t < lost + control.SmoothedAxis.HOLD_S + control.SmoothedAxis.RETURN_S + 0.1:
+        t += 1 / 30
+        p = ctl.update(t, None)
+    assert p == 1.0
+
+
+def test_pinch_rate_is_limited():
+    ctl = control.HandPitchController()
+    ctl.update(0.0, 0.5)
+    ctl.update(1 / 30, 1.0)  # pinça abre de uma vez
+    assert ctl.axis <= 0.5 + control.SmoothedAxis.MAX_RATE / 30 + 1e-9

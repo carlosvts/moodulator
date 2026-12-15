@@ -1,5 +1,5 @@
 """Lógica de controle da demo: altura da mão -> velocidade da música;
-posição horizontal -> timbre (spec 006).
+posição horizontal -> timbre (spec 006); pinça polegar-indicador -> tom (spec 007).
 
 Tudo aqui é puro (sem câmera, sem áudio, sem relógio próprio): recebe números
 e devolve números. Por isso dá para testar com pytest e repetir o mesmo
@@ -212,3 +212,71 @@ class HandToneController:
 
     def update(self, t: float, x: float | None) -> float:
         return x_to_tone(self._axis.update(t, x))
+
+
+# --- Tom pela pinça (spec 007) ------------------------------------------------
+
+# Abertura da pinça (distância das pontas ÷ tamanho da palma) que vira 0 e 1 no
+# eixo. Chute inicial; calibrar ao vivo (T034).
+PINCH_CLOSED = 0.15
+PINCH_OPEN = 1.05
+# Faixa do tom em semitons (D-44: ±12, razão 0,5..2,0).
+PITCH_SEMITONES = 12.0
+# Zona morta em volta do original: |semitons| < 1 vira 0 (mão "neutra" não desafina).
+PITCH_DEAD_ZONE = 1.0
+
+
+def _dist(a, b) -> float:
+    return math.hypot(a.x - b.x, a.y - b.y)
+
+
+def pinch_openness(landmarks) -> float:
+    """Abertura da pinça: |ponta do polegar - ponta do indicador| / |pulso - base do médio|.
+
+    Dividir pelo tamanho da palma faz o valor não depender da distância à câmera.
+    Palma de tamanho ~0 (landmarks degenerados) -> 0.
+    """
+    palm = _dist(landmarks[0], landmarks[9])
+    if palm < 1e-6:
+        return 0.0
+    return _dist(landmarks[4], landmarks[8]) / palm
+
+
+def openness_to_axis(o: float) -> float:
+    """Abertura -> eixo 0..1 (PINCH_CLOSED -> 0, PINCH_OPEN -> 1)."""
+    if math.isnan(o):
+        return 0.5
+    return _clip01((o - PINCH_CLOSED) / (PINCH_OPEN - PINCH_CLOSED))
+
+
+def axis_to_pitch(v: float) -> float:
+    """Eixo 0..1 -> tom: 0 -> 0,5 (-12 st); 0,5 -> 1,0; 1 -> 2,0 (+12 st).
+
+    Linear em semitons, com zona morta de ±1 semitom em volta do original.
+    """
+    if math.isnan(v):
+        return 1.0
+    st = (2.0 * _clip01(v) - 1.0) * PITCH_SEMITONES
+    if abs(st) < PITCH_DEAD_ZONE:
+        st = 0.0
+    return 2.0 ** (st / 12.0)
+
+
+class HandPitchController:
+    """Eixo da pinça (0..1, ou None sem mão) + instante -> tom a pedir (0,5..2,0).
+
+    Mesma suavização, limite de variação e volta ao neutro dos outros eixos: sem
+    mão, o tom volta ao original junto com velocidade e timbre (TIM-003).
+    """
+
+    NEUTRAL = 0.5
+
+    def __init__(self, filt: OneEuroFilter | None = None):
+        self._axis = SmoothedAxis(self.NEUTRAL, filt)
+
+    @property
+    def axis(self) -> float:
+        return self._axis.value
+
+    def update(self, t: float, v: float | None) -> float:
+        return axis_to_pitch(self._axis.update(t, v))

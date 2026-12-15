@@ -163,6 +163,14 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Filtro **depois do time-stretch** (decodificador → WSOLA → filtro → volume → saída).
 - A demo da mão ganha o eixo horizontal → timbre (altura continua sendo velocidade).
 
+### D-44 — Escopo do pitch shift (2026-12-15)
+- Segunda feature pós-marco 6; a máquina de estados (D-16) fica para o fim da lista.
+- Técnica: **WSOLA + reamostragem** (estica por velocidade ÷ tom e reamostra pelo tom, com anti-aliasing); sem dependência nova.
+- API em **razão de frequência** (como `set_speed`), faixa **±12 semitons** = 0,5..2,0.
+- Conflito com a faixa do WSOLA (velocidade ÷ tom fora de 0,25..4): **a velocidade vence**, o tom efetivo é limitado e informado no status.
+- Demo: **pinça polegar–indicador** controla o tom (altura = velocidade e horizontal = timbre continuam).
+- Plano (`specs/007-pitch-shift/research.md`): **reamostrador próprio** (sinc janelado com Kaiser, `src/resample.rs`), sem crate — `rubato` avaliada e descartada para não ficar preso a ela; tom 1,0 por caminho direto (som original, bit a bit, sem atraso) com crossfade de 10 ms; API **`set_pitch(ratio)`**, `PlayerOptions.pitch`, `Status.pitch_target/pitch/pitch_clamps`, `PITCH_MIN/MAX`.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.
