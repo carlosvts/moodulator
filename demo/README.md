@@ -13,13 +13,16 @@ Levante a mão e a música acelera (até 2×); abaixe e ela desacelera (até 0,5
 Pré-requisito: o ambiente do marco 4 (`.venv` com `moodulator`, ver `moodulator-py/README.md`).
 
 ```sh
-sudo apt install libgles2                   # biblioteca de sistema que o MediaPipe usa
+sudo apt install libgles2                   # Ubuntu/Debian; no Fedora: sudo dnf install mesa-libGLES
+sudo usermod -aG video $USER                # acesso à webcam (vale depois de logout/login)
 . .venv/bin/activate
 pip install -r demo/requirements.txt        # mediapipe (já traz o OpenCV)
 bash demo/get_model.sh                      # baixa demo/models/hand_landmarker.task (~7,5 MB) e confere o SHA-256
 ```
 
 ## Webcam no WSL (usbipd)
+
+> Testado em 2026-12-15: a webcam chega ao WSL, mas com quadros corrompidos (tela verde ou JPEG cortado), tanto no modo de rede NAT quanto no `mirrored`. Para reação ao vivo, use Linux nativo; no WSL, use `--video`.
 
 O WSL não vê a webcam sozinho. No **PowerShell do Windows**:
 
@@ -45,6 +48,8 @@ python demo/hand_speed.py --music musics/i-wish-you-love.mp3 --video demo/videos
 | `--video ARQ` | usa um vídeo no lugar da câmera |
 | `--loop-video` | recomeça o vídeo no fim (senão a demo termina) |
 | `--timing` | ao sair, mostra quanto tempo cada etapa levou e a latência estimada mão → som |
+
+Em sessões Wayland (ex.: Fedora) a demo usa o Qt pelo XWayland (`QT_QPA_PLATFORM=xcb`, padrão da demo), porque o OpenCV do pip não traz o plugin `wayland`. Se a janela ainda não abrir, faltam bibliotecas do X: `sudo dnf install xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil libxkbcommon-x11`.
 
 Teclas na janela: **espaço** pausa/retoma, **q** ou **Esc** sai. Fechar a janela ou Ctrl+C também saem.
 

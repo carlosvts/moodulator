@@ -58,6 +58,10 @@ Esperado (spec):
   Com ~33 ms estimados da câmera: ~49 ms ≤ 100 ms (SC-003). Mão → som estimado: ~115–117 ms (+68 ms do core, D-27).
 - Sem mão: velocidade 1,00 o tempo todo; `--loop-video` passou do fim (311 quadros de um vídeo de 240); Ctrl+C saiu em ~0,4 s, processo terminado; nenhum arquivo criado (PRIV).
 
+### Ao vivo, Linux nativo (Carlos, Fedora, 2026-12-15)
+
+- Webcam direta (sem usbipd): a demo funcionou ao vivo. A janela só abriu com `QT_QPA_PLATFORM=xcb` (sessão Wayland; o OpenCV do pip não traz o plugin `wayland`) → virou padrão da demo.
+
 ### Pendente (Carlos)
 
 - Vídeo real com a mão em `demo/videos/` → detecção, SC-001/SC-002/SC-004 no vídeo e SC-007 (duas execuções iguais).

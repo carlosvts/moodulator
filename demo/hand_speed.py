@@ -12,17 +12,23 @@ câmera, MediaPipe, janela e moodulator.
 from __future__ import annotations
 
 import argparse
+import os
 import statistics
 import sys
 import time
 from pathlib import Path
 
-import cv2
-import mediapipe as mp
-from mediapipe.tasks.python import BaseOptions, vision
+# O OpenCV do pip traz o Qt só com o plugin xcb (X11). Em sessões Wayland
+# (ex.: Fedora) o Qt tenta "wayland" e a janela não abre; com xcb ela roda
+# pelo XWayland. setdefault: quem definir QT_QPA_PLATFORM continua mandando.
+os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
-import moodulator
-from control import HandSpeedController, palm_center, palm_height
+import cv2  # noqa: E402
+import mediapipe as mp  # noqa: E402
+from mediapipe.tasks.python import BaseOptions, vision  # noqa: E402
+
+import moodulator  # noqa: E402
+from control import HandSpeedController, palm_center, palm_height  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE / "models" / "hand_landmarker.task"
