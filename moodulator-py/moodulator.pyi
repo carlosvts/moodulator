@@ -40,6 +40,8 @@ class PlayerOptions:
     """Tom inicial (razão de frequência), 0.5..=2.0. Padrão 1.0 (original)."""
     reverb: float
     """Reverb inicial, 0.0..=1.0. Padrão 0.0 (seco)."""
+    compression: float
+    """Compressão inicial, 0.0..=1.0. Padrão 0.0 (desligada)."""
 
     def __init__(
         self,
@@ -52,6 +54,7 @@ class PlayerOptions:
         resonance: float = 0.7071067811865476,
         pitch: float = 1.0,
         reverb: float = 0.0,
+        compression: float = 0.0,
     ) -> None: ...
 
 @final
@@ -118,6 +121,19 @@ class Status:
         """Reverb efetivo (com rampa)."""
     @property
     def reverb_clamps(self) -> int: ...
+    @property
+    def compression_target(self) -> float: ...
+    @property
+    def compression(self) -> float:
+        """Compressão efetiva (com rampa)."""
+    @property
+    def compression_clamps(self) -> int: ...
+    @property
+    def compression_reduction_db(self) -> float:
+        """Quanto a compressão está reduzindo agora, em dB (>= 0)."""
+    @property
+    def limiter_reduction_db(self) -> float:
+        """Quanto o limitador está reduzindo agora, em dB (>= 0); > 0 = volume alto demais."""
 
 @final
 class Player:
@@ -168,6 +184,12 @@ class Player:
 
         Pausa congela a cauda; seek a apaga; no fim da música ela soa até sumir
         antes de Finished (wait() pode demorar alguns segundos a mais).
+        """
+    def set_compression(self, amount: float) -> None:
+        """Compressão, 0.0..=1.0 (0 = desligada; 1 = bem comprimida), rampa de ~200 ms.
+
+        Atua antes do volume. O limitador de pico é sempre ligado (teto
+        min(1, max_volume), 2 ms de atraso); veja status().limiter_reduction_db.
         """
     def set_looping(self, looping: bool) -> None:
         """Liga ou desliga o loop."""

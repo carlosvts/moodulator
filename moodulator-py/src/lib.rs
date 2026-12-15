@@ -127,7 +127,7 @@ impl PlaybackState {
 
 /// Opções de criação do player. Omitidas → padrão do core
 /// (max_volume=1.0, bpm=None, looping=False, rewind_on_end=False, tone=0.0,
-/// resonance=0.7071, pitch=1.0, reverb=0.0).
+/// resonance=0.7071, pitch=1.0, reverb=0.0, compression=0.0).
 ///
 /// - max_volume: teto de volume, 0.0..=4.0 (1.0 = nível do arquivo).
 /// - bpm: BPM original da música, se conhecido; habilita set_bpm.
@@ -137,6 +137,7 @@ impl PlaybackState {
 /// - resonance: ressonância inicial (Q), 0.707..=4.0.
 /// - pitch: tom inicial como razão de frequência, 0.5..=2.0 (1.0 = original).
 /// - reverb: reverb inicial, 0.0..=1.0 (0 = seco).
+/// - compression: compressão inicial, 0.0..=1.0 (0 = desligada).
 #[pyclass(get_all, set_all, name = "PlayerOptions", module = "moodulator")]
 #[derive(Clone)]
 struct PlayerOptions {
@@ -148,6 +149,7 @@ struct PlayerOptions {
     resonance: f32,
     pitch: f32,
     reverb: f32,
+    compression: f32,
 }
 
 #[pymethods]
@@ -157,7 +159,7 @@ impl PlayerOptions {
     // argumentos do clippy não se aplica a um construtor Python assim.
     #[allow(clippy::too_many_arguments)]
     #[new]
-    #[pyo3(signature = (*, max_volume=None, bpm=None, looping=None, rewind_on_end=None, tone=None, resonance=None, pitch=None, reverb=None))]
+    #[pyo3(signature = (*, max_volume=None, bpm=None, looping=None, rewind_on_end=None, tone=None, resonance=None, pitch=None, reverb=None, compression=None))]
     fn new(
         max_volume: Option<f32>,
         bpm: Option<f32>,
@@ -167,6 +169,7 @@ impl PlayerOptions {
         resonance: Option<f32>,
         pitch: Option<f32>,
         reverb: Option<f32>,
+        compression: Option<f32>,
     ) -> Self {
         let d = core::PlayerOptions::default();
         Self {
@@ -178,13 +181,14 @@ impl PlayerOptions {
             resonance: resonance.unwrap_or(d.resonance),
             pitch: pitch.unwrap_or(d.pitch),
             reverb: reverb.unwrap_or(d.reverb),
+            compression: compression.unwrap_or(d.compression),
         }
     }
 
     fn __repr__(&self) -> String {
         format!(
             "PlayerOptions(max_volume={:?}, bpm={}, looping={}, rewind_on_end={}, tone={:?}, \
-             resonance={:?}, pitch={:?}, reverb={:?})",
+             resonance={:?}, pitch={:?}, reverb={:?}, compression={:?})",
             self.max_volume,
             py_opt(self.bpm),
             py_bool(self.looping),
@@ -193,6 +197,7 @@ impl PlayerOptions {
             self.resonance,
             self.pitch,
             self.reverb,
+            self.compression,
         )
     }
 }
@@ -208,6 +213,7 @@ impl From<&PlayerOptions> for core::PlayerOptions {
             resonance: o.resonance,
             pitch: o.pitch,
             reverb: o.reverb,
+            compression: o.compression,
         }
     }
 }
@@ -254,6 +260,14 @@ struct Status {
     /// Reverb efetivo (com rampa).
     reverb: f32,
     reverb_clamps: u64,
+    compression_target: f32,
+    /// Compressão efetiva (com rampa).
+    compression: f32,
+    compression_clamps: u64,
+    /// Redução da compressão agora, dB (≥ 0).
+    compression_reduction_db: f32,
+    /// Redução do limitador agora, dB (≥ 0); > 0 = volume alto demais.
+    limiter_reduction_db: f32,
 }
 
 impl From<core::Status> for Status {
@@ -285,6 +299,11 @@ impl From<core::Status> for Status {
             reverb_target: s.reverb_target,
             reverb: s.reverb,
             reverb_clamps: s.reverb_clamps,
+            compression_target: s.compression_target,
+            compression: s.compression,
+            compression_clamps: s.compression_clamps,
+            compression_reduction_db: s.compression_reduction_db,
+            limiter_reduction_db: s.limiter_reduction_db,
         }
     }
 }
@@ -298,7 +317,9 @@ impl Status {
              buffer_frames={}, latency_ms={}, speed_clamps={}, volume_clamps={}, seek_clamps={}, \
              tone_target={:?}, tone={:?}, resonance={:?}, tone_clamps={}, resonance_clamps={}, \
              pitch_target={:?}, pitch={:?}, pitch_clamps={}, \
-             reverb_target={:?}, reverb={:?}, reverb_clamps={})",
+             reverb_target={:?}, reverb={:?}, reverb_clamps={}, \
+             compression_target={:?}, compression={:?}, compression_clamps={}, \
+             compression_reduction_db={:?}, limiter_reduction_db={:?})",
             state_name(self.state),
             self.position,
             self.duration,
@@ -325,6 +346,11 @@ impl Status {
             self.reverb_target,
             self.reverb,
             self.reverb_clamps,
+            self.compression_target,
+            self.compression,
+            self.compression_clamps,
+            self.compression_reduction_db,
+            self.limiter_reduction_db,
         )
     }
 }
@@ -461,6 +487,13 @@ impl Player {
     /// congela a cauda; seek a apaga; no fim da música ela soa até sumir.
     fn set_reverb(&self, amount: f32) {
         self.inner.set_reverb(amount);
+    }
+
+    /// Compressão, 0.0..=1.0 (0 = desligada; 1 = bem comprimida), rampa de
+    /// ~200 ms, antes do volume. O limitador de pico é sempre ligado (teto
+    /// min(1, max_volume), 2 ms de atraso): veja status().limiter_reduction_db.
+    fn set_compression(&self, amount: f32) {
+        self.inner.set_compression(amount);
     }
 
     /// Liga ou desliga o loop.

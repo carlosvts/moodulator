@@ -234,8 +234,8 @@ impl Reverb {
         self.block_peak = self.block_peak.max(wet_l.abs()).max(wet_r.abs());
         for (c, x) in frame[..n].iter_mut().enumerate() {
             let w = if c % 2 == 0 { wet_l } else { wet_r };
-            // Garante |seco + molhado| ≤ 1 antes do volume (teto, SAFE-002).
-            *x = (self.dry * *x + w).clamp(-1.0, 1.0);
+            // Sem clamp aqui: o limitador do fim da cadeia cuida do pico (009, R5).
+            *x = self.dry * *x + w;
         }
     }
 
@@ -457,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn level_is_compensated_and_peak_capped() {
+    fn level_is_compensated() {
         // SC-003 (no módulo): RMS com r = 1 até +3 dB do seco; |saída| ≤ 1.
         let input: Vec<f32> = noise(FS as usize * 10, 4);
         let mut rv = Reverb::new(FS, 1, 1.0);
@@ -465,7 +465,7 @@ mod tests {
         let gain_db = 20.0 * (rms(&out[FS as usize..]) / rms(&input[FS as usize..])).log10();
         eprintln!("ganho com r = 1: {gain_db:.2} dB");
         assert!((0.0..=3.0).contains(&gain_db), "ganho {gain_db:.2} dB");
-        assert!(out.iter().all(|v| v.abs() <= 1.0));
+        assert!(out.iter().all(|v| v.is_finite()));
     }
 
     #[test]

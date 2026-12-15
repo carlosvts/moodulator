@@ -5,9 +5,11 @@ mod log;
 pub mod error;
 pub mod player;
 
+mod compressor;
 mod decoder;
 mod engine;
 mod filter;
+mod limiter;
 mod resample;
 mod reverb;
 mod stretch;

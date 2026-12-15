@@ -1,10 +1,11 @@
 // src/player.rs
-//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter; tom: specs/007-pitch-shift; reverb: specs/008-reverb.
+//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter; tom: specs/007-pitch-shift; reverb: specs/008-reverb; limitador e compressão: specs/009-limiter-compressor.
 //! Decisões: D-16 a D-26. Contrato: specs/002-control-api/contracts/rust-api.md.
 //!
 //! Nada aqui bloqueia, exceto `open` (decodifica o arquivo) e `wait`.
 //! O áudio roda numa thread própria, dona do stream do cpal (D-22).
 
+pub use crate::compressor::{COMPRESSION_MAX, COMPRESSION_MIN};
 use crate::decoder::{RawAudio, load_music};
 use crate::engine::{Checked, Engine, LimitTracker, Request, Shared, Watchdog, check};
 use crate::error::MoodError;
@@ -93,6 +94,8 @@ pub struct PlayerOptions {
     pub pitch: f32,
     /// Reverb inicial, `REVERB_MIN..=REVERB_MAX` (0..1). 0 = seco (008).
     pub reverb: f32,
+    /// Compressão inicial, `COMPRESSION_MIN..=COMPRESSION_MAX` (0..1). 0 = desligada (009).
+    pub compression: f32,
 }
 
 impl Default for PlayerOptions {
@@ -106,6 +109,7 @@ impl Default for PlayerOptions {
             resonance: RESONANCE_MIN,
             pitch: 1.0,
             reverb: 0.0,
+            compression: 0.0,
         }
     }
 }
@@ -166,6 +170,17 @@ pub struct Status {
     pub reverb: f32,
     /// Pedidos de reverb limitados ou ignorados.
     pub reverb_clamps: u64,
+    /// Compressão pedida (já limitada à faixa).
+    pub compression_target: f32,
+    /// Compressão efetiva (com rampa).
+    pub compression: f32,
+    /// Pedidos de compressão limitados ou ignorados.
+    pub compression_clamps: u64,
+    /// Quanto a compressão está reduzindo agora, em dB (≥ 0; sem a compensação).
+    pub compression_reduction_db: f32,
+    /// Quanto o limitador está reduzindo agora, em dB (≥ 0). Acima de 0 = a
+    /// saída passaria do teto `min(1, max_volume)` (ex.: volume alto demais).
+    pub limiter_reduction_db: f32,
 }
 
 /// Uma música aberta e seu controle. `Send + Sync`: pode ser usado de qualquer thread.
@@ -203,6 +218,8 @@ impl Player {
         shared.tone_now.store(options.tone);
         shared.reverb_target.store(options.reverb);
         shared.reverb_now.store(options.reverb);
+        shared.compression_target.store(options.compression);
+        shared.compression_now.store(options.compression);
         shared
             .pitch_now
             .store(effective_target(options.pitch, shared.speed.get()));
@@ -404,6 +421,29 @@ impl Player {
         }
     }
 
+    /// Compressão, 0.0..=1.0: 0 = desligada (som original); 1 = bem comprimida
+    /// (partes baixas e altas mais próximas). Limiar, razão e compensação de
+    /// nível andam juntos; rampa de 200 ms. Atua antes do volume (009/D-46).
+    ///
+    /// O limitador de pico é sempre ligado e não tem controle: segura a saída
+    /// em `min(1, max_volume)`, com 2 ms de atraso fixo (`Finished` também
+    /// chega 2 ms mais tarde). Veja `Status::limiter_reduction_db`.
+    /// Fora da faixa: limita e avisa uma vez. NaN/infinito: ignora e avisa.
+    pub fn set_compression(&self, amount: f32) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        if let Some(v) = limited(
+            &self.shared.compression_limit,
+            "compression",
+            amount as f64,
+            COMPRESSION_MIN as f64,
+            COMPRESSION_MAX as f64,
+        ) {
+            self.shared.compression_target.store(v as f32);
+        }
+    }
+
     /// Liga ou desliga o loop.
     pub fn set_looping(&self, looping: bool) {
         if self.ignore_if_terminal() {
@@ -464,6 +504,11 @@ impl Player {
             reverb_target: s.reverb_target.load(),
             reverb: s.reverb_now.load(),
             reverb_clamps: s.reverb_limit.count(),
+            compression_target: s.compression_target.load(),
+            compression: s.compression_now.load(),
+            compression_clamps: s.compression_limit.count(),
+            compression_reduction_db: s.compression_reduction_db.load(),
+            limiter_reduction_db: s.limiter_reduction_db.load(),
         }
     }
 
@@ -519,6 +564,12 @@ fn validate(options: &PlayerOptions) -> Result<(), MoodError> {
     if !q.is_finite() || !(RESONANCE_MIN..=RESONANCE_MAX).contains(&q) {
         return Err(MoodError::InvalidOption(format!(
             "resonance must be in {RESONANCE_MIN:.3}..={RESONANCE_MAX:.1}, got {q}"
+        )));
+    }
+    let c = options.compression;
+    if !c.is_finite() || !(COMPRESSION_MIN..=COMPRESSION_MAX).contains(&c) {
+        return Err(MoodError::InvalidOption(format!(
+            "compression must be in {COMPRESSION_MIN:.1}..={COMPRESSION_MAX:.1}, got {c}"
         )));
     }
     let r = options.reverb;
@@ -755,6 +806,18 @@ mod tests {
             },
             PlayerOptions {
                 reverb: f32::NAN,
+                ..Default::default()
+            },
+            PlayerOptions {
+                compression: 1.5,
+                ..Default::default()
+            },
+            PlayerOptions {
+                compression: -0.1,
+                ..Default::default()
+            },
+            PlayerOptions {
+                compression: f32::NAN,
                 ..Default::default()
             },
         ];

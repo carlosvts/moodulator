@@ -179,6 +179,13 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Cauda do reverb: **pausa congela** (some com o fade e continua ao retomar), **seek apaga** (trecho novo começa limpo), **fim da música deixa a cauda soar até sumir** antes de `Finished`; no loop a cauda passa por cima do recomeço.
 - Plano do 008 (`specs/008-reverb/research.md`): **FDN de 8 linhas** com matriz Householder, escrita à mão em `src/reverb.rs` (sem crate); Freeverb e placa de Dattorro avaliados e descartados.
 
+### D-46 — Escopo do limitador/compressor (009) (2026-12-15)
+- **Limitador sempre ligado com teto fixo em 0 dBFS**, no fim da cadeia (depois do volume): substitui o clipping duro de hoje e só atua onde ele aconteceria (volume > 1, ressonância, reverb). Sem opção de teto na API.
+- **Compressão por um botão `set_compression(0..1)`**: 0 = desligada; 1 = bem comprimida. Limiar, razão e ganho de compensação andam juntos (como o reverb). Parâmetros clássicos ficam fora.
+- **Demo**: sem gesto novo; uma **tecla** alterna a compressão (ex.: `c`, 0 ↔ 0,7) com linha no HUD.
+- Plano do 009 (`specs/009-limiter-compressor/research.md`): limitador com **lookahead de 2 ms** (atraso fixo; identidade abaixo do teto); **compressão antes do volume**; **clamp ±1 do reverb (008) removido** (o limitador cuida do pico); o fade de pausa/seek/stop passa para depois do limitador.
+- Na implementação do 009 (Carlos): o teto do limitador passa a ser **`min(1, max_volume)`** (0 dBFS no máximo), para manter a garantia do 008 (pico ≤ teto de volume) sem o clamp do reverb. Continua sem opção na API.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

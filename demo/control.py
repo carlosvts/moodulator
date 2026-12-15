@@ -1,6 +1,6 @@
 """Lógica de controle da demo: altura da mão -> velocidade da música;
 posição horizontal -> timbre (spec 006); pinça polegar-indicador -> tom (spec 007);
-altura da segunda mão -> reverb (spec 008).
+altura da segunda mão -> reverb (spec 008); tecla c -> compressão (spec 009).
 
 Tudo aqui é puro (sem câmera, sem áudio, sem relógio próprio): recebe números
 e devolve números. Por isso dá para testar com pytest e repetir o mesmo
@@ -381,3 +381,14 @@ class HandReverbController:
 
     def update(self, t: float, h: float | None) -> float:
         return height_to_reverb(self._axis.update(t, h))
+
+
+# --- Compressão por tecla (spec 009) -------------------------------------------
+
+#: Valor da compressão quando a tecla liga (D-46).
+COMPRESSION_ON = 0.7
+
+
+def toggle_compression(current: float) -> float:
+    """Tecla c: desligada -> COMPRESSION_ON; qualquer valor > 0 -> 0."""
+    return 0.0 if current > 0.0 else COMPRESSION_ON

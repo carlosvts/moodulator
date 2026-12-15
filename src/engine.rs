@@ -6,7 +6,9 @@
 //! - `Engine`: vive dentro do callback; lê pedidos, roda o WSOLA, aplica
 //!   o filtro de timbre (006), volume/fades e publica a telemetria. Não aloca, não trava, não imprime.
 
+use crate::compressor::Compressor;
 use crate::filter::{RESONANCE_MIN, Ramp, ToneFilter};
+use crate::limiter::Limiter;
 use crate::player::PlaybackState;
 use crate::resample::{Resampler, effective_target};
 use crate::reverb::Reverb;
@@ -152,6 +154,8 @@ pub(crate) struct Shared {
     pub(crate) pitch_target: AtomicF32,
     /// Reverb pedido, 0..1 (008).
     pub(crate) reverb_target: AtomicF32,
+    /// Compressão pedida, 0..1 (009).
+    pub(crate) compression_target: AtomicF32,
     pub(crate) looping: AtomicBool,
     /// Segundos; NaN = nenhum seek pendente.
     pub(crate) seek_request: AtomicF64,
@@ -166,6 +170,11 @@ pub(crate) struct Shared {
     pub(crate) pitch_now: AtomicF32,
     /// Reverb efetivo (com rampa).
     pub(crate) reverb_now: AtomicF32,
+    /// Redução atual do limitador, dB ≥ 0 (009).
+    pub(crate) limiter_reduction_db: AtomicF32,
+    /// Compressão efetiva (com rampa) e redução atual dela, dB ≥ 0.
+    pub(crate) compression_now: AtomicF32,
+    pub(crate) compression_reduction_db: AtomicF32,
     pub(crate) buffer_frames: AtomicU32,
     /// ms; NaN = desconhecido.
     pub(crate) latency_ms: AtomicF32,
@@ -187,6 +196,7 @@ pub(crate) struct Shared {
     /// Tom impossível com a velocidade pedida (só aviso, D-44).
     pub(crate) pitch_conflict: LimitTracker,
     pub(crate) reverb_limit: LimitTracker,
+    pub(crate) compression_limit: LimitTracker,
     pub(crate) terminal_warned: AtomicBool,
 
     // Fim da reprodução (thread de áudio -> wait()). O callback nunca usa.
@@ -217,6 +227,7 @@ impl Shared {
             resonance_target: AtomicF32::new(RESONANCE_MIN),
             pitch_target: AtomicF32::new(1.0),
             reverb_target: AtomicF32::new(0.0),
+            compression_target: AtomicF32::new(0.0),
             looping: AtomicBool::new(looping),
             seek_request: AtomicF64::new(f64::NAN),
             state: AtomicU8::new(PlaybackState::Paused.to_u8()),
@@ -226,6 +237,9 @@ impl Shared {
             tone_now: AtomicF32::new(0.0),
             pitch_now: AtomicF32::new(1.0),
             reverb_now: AtomicF32::new(0.0),
+            limiter_reduction_db: AtomicF32::new(0.0),
+            compression_now: AtomicF32::new(0.0),
+            compression_reduction_db: AtomicF32::new(0.0),
             buffer_frames: AtomicU32::new(0),
             latency_ms: AtomicF32::new(f32::NAN),
             stream_errors: AtomicU64::new(0),
@@ -239,6 +253,7 @@ impl Shared {
             pitch_limit: LimitTracker::new(),
             pitch_conflict: LimitTracker::new(),
             reverb_limit: LimitTracker::new(),
+            compression_limit: LimitTracker::new(),
             terminal_warned: AtomicBool::new(false),
             done: Mutex::new(false),
             done_cv: Condvar::new(),
@@ -277,6 +292,12 @@ pub(crate) struct Engine {
     /// Fim da música com reverb: frames que ainda faltam para a cauda sumir
     /// (None = não está drenando).
     drain_left: Option<u64>,
+    /// Compressor (009): depois do reverb, antes do volume.
+    compressor: Compressor,
+    /// Limitador de pico (009): sempre ligado, depois do volume, antes do fade.
+    limiter: Limiter,
+    /// Fim: frames que faltam para esvaziar o atraso do limitador (None = ainda não).
+    end_flush: Option<usize>,
     /// Seek esperando o fade-out terminar (em frames).
     pending_seek: Option<usize>,
 }
@@ -284,6 +305,9 @@ pub(crate) struct Engine {
 impl Engine {
     pub(crate) fn new(shared: Arc<Shared>, wsola: Wsola, channels: usize) -> Self {
         let rate = shared.sample_rate as f32;
+        let shared_rate = shared.sample_rate;
+        // Teto do limitador: max_volume, no máximo 0 dBFS (D-46).
+        let ceiling = shared.max_volume.min(1.0);
         let volume = Ramp::new(shared.volume_target.load(), VOLUME_RAMP_SECONDS * rate);
         let tone = ToneFilter::new(
             shared.sample_rate,
@@ -298,6 +322,11 @@ impl Engine {
             channels.max(1),
             shared.reverb_target.load(),
         );
+        let compressor = Compressor::new(
+            shared.sample_rate,
+            channels.max(1),
+            shared.compression_target.load(),
+        );
         Self {
             shared,
             wsola,
@@ -310,6 +339,9 @@ impl Engine {
             resampler,
             reverb,
             drain_left: None,
+            compressor,
+            limiter: Limiter::new(shared_rate, channels.max(1), ceiling),
+            end_flush: None,
             pending_seek: None,
         }
     }
@@ -348,6 +380,8 @@ impl Engine {
             self.shared.speed.get(),
         ));
         self.reverb.set_target(self.shared.reverb_target.load());
+        self.compressor
+            .set_target(self.shared.compression_target.load());
 
         // 2. Gera frame a frame.
         let mut written = 0;
@@ -371,7 +405,10 @@ impl Engine {
                     self.tone.reset_state();
                     self.resampler.reset();
                     self.reverb.reset();
+                    self.compressor.reset();
+                    self.limiter.reset();
                     self.drain_left = None;
+                    self.end_flush = None;
                 }
                 match request {
                     Request::Stop => self.state = PlaybackState::Stopped,
@@ -387,15 +424,31 @@ impl Engine {
 
             // Tocando (ou no meio de um fade): avança o WSOLA.
             self.state = PlaybackState::Playing;
-            let gain = self.fade * self.volume.tick();
+            let volume = self.volume.tick();
             self.resampler.next_frame(&mut self.wsola, frame);
             self.tone.process_frame(frame);
             // Pausa congela a cauda de graça: mudo, nada disto roda (D-45).
             self.reverb.process_frame(frame);
+            // Compressão antes do volume: o volume não muda o quanto comprime.
+            self.compressor.process_frame(frame);
             for s in frame.iter_mut() {
-                *s = (*s * gain).clamp(-1.0, 1.0);
+                *s *= volume;
             }
-            if self.resampler.is_finished() && self.end_reached() {
+            // Limitador depois do volume. O fade vem depois dele: assim o
+            // atraso de 2 ms também congela na pausa e nada fica preso (009, R2).
+            self.limiter.process_frame(frame);
+            for s in frame.iter_mut() {
+                // Guarda final (FAIL-003): o limitador já entrega ≤ 1.
+                *s = if s.is_finite() {
+                    (*s * self.fade).clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+            }
+            if self.resampler.is_finished()
+                && (self.end_flush.is_some() || self.end_reached())
+                && self.flushed()
+            {
                 if self.shared.rewind_on_end {
                     self.rewind();
                 } else {
@@ -407,6 +460,13 @@ impl Engine {
 
         // Se parou/terminou no meio do buffer, o resto é silêncio.
         out[written..].fill(0.0);
+        let g = self.limiter.take_block_min_gain();
+        self.shared
+            .limiter_reduction_db
+            .store((-20.0 * g.max(1e-6).log10()).max(0.0));
+        self.shared
+            .compression_reduction_db
+            .store(self.compressor.take_block_max_reduction_db());
         self.publish();
     }
 
@@ -428,13 +488,28 @@ impl Engine {
         false
     }
 
+    /// Depois da cauda, esvazia o atraso do limitador (2 ms) antes de terminar.
+    fn flushed(&mut self) -> bool {
+        let latency = self.limiter.latency();
+        let left = self.end_flush.get_or_insert(latency);
+        if *left == 0 {
+            self.end_flush = None;
+            return true;
+        }
+        *left -= 1;
+        false
+    }
+
     /// Fim com `rewind_on_end` (D-30): volta para 0 s e fica pausado até um novo `play()`.
     fn rewind(&mut self) {
         self.wsola.seek(0);
         self.tone.reset_state();
         self.resampler.reset();
         self.reverb.reset();
+        self.compressor.reset();
+        self.limiter.reset();
         self.drain_left = None;
+        self.end_flush = None;
         self.pending_seek = None;
         // O fim natural do WSOLA já é silêncio; fade 0 faz o próximo play entrar com fade-in.
         self.fade = 0.0;
@@ -460,6 +535,7 @@ impl Engine {
         s.tone_now.store(self.tone.current_tone());
         s.pitch_now.store(self.resampler.current_pitch());
         s.reverb_now.store(self.reverb.current());
+        s.compression_now.store(self.compressor.current());
         s.state.store(self.state.to_u8(), Ordering::Release);
     }
 }
@@ -1184,8 +1260,10 @@ mod tests {
         let (mut e, shared) = engine_with(input, 1.0, false);
         shared.reverb_target.store(1.0);
         shared.request(Request::Play);
-        run(&mut e, 95); // ~1,1 s: entra o silêncio, só a cauda soa
-        let tail = run(&mut e, 5);
+        // ~1,4 s: o seno (que o WSOLA termina por volta de 1,14 s) já acabou;
+        // só a cauda soa.
+        run(&mut e, 120);
+        let tail = run(&mut e, 3);
         let before = rms(&tail);
         let tail_jump = max_jump(&tail);
         assert!(before > 1e-3, "sem cauda antes da pausa: {before}");
@@ -1193,7 +1271,7 @@ mod tests {
         run(&mut e, 40);
         shared.request(Request::Play);
         run(&mut e, 2); // fade-in
-        let after = rms(&run(&mut e, 5));
+        let after = rms(&run(&mut e, 3));
         assert!(
             after > before * 0.5,
             "cauda não continuou: {before} → {after}"
@@ -1362,5 +1440,187 @@ mod tests {
             (on / off - 1.0) * 100.0
         );
         assert!(rt <= 10.0, "reverb 1 usa {rt:.1} % do tempo real");
+    }
+
+    // --- Limitador (009) -------------------------------------------------------
+
+    #[test]
+    fn limiter_idle_below_ceiling() {
+        // SC-001: sinal abaixo do teto → nenhuma redução (o limitador é a
+        // identidade atrasada, ver limiter::tests).
+        let (mut e, shared) = engine(sine_input(300.0, 3.0), 1.0);
+        shared.request(Request::Play);
+        for _ in 0..200 {
+            run(&mut e, 1);
+            assert_eq!(shared.limiter_reduction_db.load(), 0.0);
+        }
+    }
+
+    #[test]
+    fn limiter_holds_everything_at_the_ceiling() {
+        // SC-002 / SAFE-002: volume 4, ressonância máxima, reverb 1, ruído no topo.
+        for max_volume in [4.0, 0.8] {
+            let (mut e, shared) = engine(noise_input(8.0, 1.0), max_volume);
+            shared.volume_target.store(max_volume);
+            shared.tone_target.store(-0.5);
+            shared.resonance_target.store(crate::filter::RESONANCE_MAX);
+            shared.reverb_target.store(1.0);
+            shared.request(Request::Play);
+            let out = run(&mut e, 600);
+            let ceiling = max_volume.min(1.0);
+            assert!(
+                peak(&out) <= ceiling + 1e-6,
+                "teto {ceiling}: pico {}",
+                peak(&out)
+            );
+            assert!(out.iter().all(|v| v.is_finite()));
+        }
+        // Com volume 4 o limitador está agindo e o status mostra.
+        let (mut e, shared) = engine(sine_input(300.0, 3.0), 4.0);
+        shared.volume_target.store(4.0);
+        shared.request(Request::Play);
+        run(&mut e, 40);
+        let db = shared.limiter_reduction_db.load();
+        assert!((db - 20.0 * 2.0f32.log10()).abs() < 0.5, "redução {db} dB"); // 0,5 × 4 = 2 → 6 dB
+    }
+
+    #[test]
+    fn limiter_pause_and_seek_have_no_jumps() {
+        // Fade depois do limitador: pausa/retomada e seek sem salto com volume 2.
+        let (mut e, shared) = engine(sine_input(200.0, 10.0), 2.0);
+        shared.volume_target.store(2.0);
+        shared.request(Request::Play);
+        let steady = run(&mut e, 40);
+        let natural = max_jump(&steady[RATE as usize / 4..]);
+        shared.request(Request::Pause);
+        let mut out = run(&mut e, 10);
+        shared.request(Request::Play);
+        out.extend(run(&mut e, 10));
+        shared.seek_request.store(5.0);
+        out.extend(run(&mut e, 20));
+        assert!(
+            max_jump(&out) <= natural * 1.05,
+            "salto {} vs {natural}",
+            max_jump(&out)
+        );
+        assert!(peak(&out) <= 1.0);
+    }
+
+    // --- Compressão (009) ------------------------------------------------------
+
+    #[test]
+    fn compression_zero_matches_original_path() {
+        // SC-001: A nunca comprime; B vai a 1 e volta a 0. Depois, idênticas.
+        let input = sine_input(300.0, 6.0);
+        let (mut a, sa) = engine(input.clone(), 1.0);
+        let (mut b, sb) = engine(input, 1.0);
+        sa.request(Request::Play);
+        sb.request(Request::Play);
+        run(&mut a, 20);
+        sb.compression_target.store(1.0);
+        run(&mut b, 20);
+        sb.compression_target.store(0.0);
+        run(&mut b, 60);
+        run(&mut a, 60);
+        assert_eq!(sb.compression_now.load(), 0.0);
+        assert_eq!(run(&mut a, 40), run(&mut b, 40));
+    }
+
+    #[test]
+    fn compression_absurd_target_and_peak() {
+        // SAFE-001/002: alvo gravado direto fica na faixa; pico ≤ teto.
+        let (mut e, shared) = engine(noise_input(5.0, 1.0), 1.0);
+        shared.volume_target.store(1.0);
+        shared.compression_target.store(50.0);
+        shared.request(Request::Play);
+        let out = run(&mut e, 200);
+        assert_eq!(shared.compression_now.load(), 1.0);
+        assert!(peak(&out) <= 1.0);
+        shared.compression_target.store(f32::NAN);
+        run(&mut e, 40);
+        assert_eq!(shared.compression_now.load(), 1.0, "NaN deve ser ignorado");
+    }
+
+    #[test]
+    fn compression_status_ramps_and_reports() {
+        // US3 / TIM-002: rampa e redução no status.
+        let (mut e, shared) = engine(sine_input(300.0, 3.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 5);
+        assert_eq!(shared.compression_reduction_db.load(), 0.0);
+        shared.compression_target.store(0.8);
+        run(&mut e, 9); // ~104 ms
+        let mid = shared.compression_now.load();
+        assert!(mid > 0.2 && mid < 0.6, "meio {mid}");
+        run(&mut e, 12);
+        assert_eq!(shared.compression_now.load(), 0.8);
+        // Seno a 0,5 (−6 dBFS) acima do limiar (−25 dBFS) → redução > 0.
+        assert!(shared.compression_reduction_db.load() > 5.0);
+        assert_eq!(shared.limiter_reduction_db.load(), 0.0);
+    }
+
+    /// SC-008: custo de compressão + limitador. Rodar à mão em release:
+    /// `cargo test --release --lib -- --ignored dynamics_cpu --nocapture`
+    #[test]
+    #[ignore]
+    fn dynamics_cpu() {
+        const R: u32 = 48_000;
+        const BUFFERS: usize = 2_000;
+        const FRAMES: usize = 512;
+        let samples: Vec<f32> = (0..R as usize * 90 * 2)
+            .map(|i| 0.9 * ((i / 2) as f32 * 0.0577).sin())
+            .collect();
+        let measure = |compression: f32, volume: f32| {
+            let mut times = Vec::new();
+            for _ in 0..5 {
+                let shared = Arc::new(Shared::new(R, 90.0, 4.0, None, true, false));
+                shared.compression_target.store(compression);
+                shared.volume_target.store(volume);
+                let audio = RawAudio {
+                    samples: samples.clone(),
+                    sample_rate: R,
+                    channel_count: 2,
+                };
+                let wsola = Wsola::new(audio, shared.speed.clone());
+                let mut e = Engine::new(Arc::clone(&shared), wsola, 2);
+                shared.request(Request::Play);
+                let mut buf = [0.0f32; FRAMES * 2];
+                let t = Instant::now();
+                for _ in 0..BUFFERS {
+                    e.process(&mut buf);
+                }
+                times.push(t.elapsed().as_secs_f64());
+                std::hint::black_box(&buf);
+            }
+            times.sort_by(f64::total_cmp);
+            times[2]
+        };
+        let off = measure(0.0, 1.0);
+        let on = measure(1.0, 3.0);
+        let audio_secs = (BUFFERS * FRAMES) as f64 / R as f64;
+        let rt = on / audio_secs * 100.0;
+        println!(
+            "compressão 0: {off:.4} s; compressão 1 + limitador agindo: {on:.4} s (+{:.1} %) para {audio_secs:.1} s de áudio = {rt:.1} % do tempo real",
+            (on / off - 1.0) * 100.0
+        );
+        assert!(rt <= 10.0, "usa {rt:.1} % do tempo real");
+    }
+
+    #[test]
+    fn invalid_samples_never_reach_the_device() {
+        // FAIL-002/003: NaN e infinito no meio da música, com tudo ligado.
+        let mut input = sine_input(300.0, 3.0);
+        for i in (10_000..20_000).step_by(997) {
+            input[i] = f32::NAN;
+        }
+        input[30_000] = f32::INFINITY;
+        let (mut e, shared) = engine(input, 2.0);
+        shared.volume_target.store(2.0);
+        shared.reverb_target.store(1.0);
+        shared.compression_target.store(1.0);
+        shared.request(Request::Play);
+        let out = run(&mut e, 300);
+        assert!(out.iter().all(|v| v.is_finite()));
+        assert!(peak(&out) <= 1.0);
     }
 }

@@ -39,3 +39,8 @@ Observações coletadas ao usar o `speckit-hri` no moodulator.
 
 - Duas decisões de UX surgiram só no plano (o que fazer com a cauda no fim e no loop). A spec tinha "definir comportamento" para pausa/seek, mas não para fim/loop; o loop acabou exigindo um ajuste na spec durante o plano (apagar a cauda ali seria um corte). O template de spec de áudio poderia listar os eventos de transporte (pausa, seek, loop, fim, stop) como checklist para efeitos com memória.
 - Testes de "sem saltos" com limite baseado no sinal de entrada não servem para efeitos que acrescentam agudos (reverb): o limite precisa vir do próprio efeito fora do evento testado. Vale uma nota no kit/hri-audio.
+
+## 2026-12-15 — 009 (limitador/compressor)
+
+- Uma decisão do plano (tirar o clamp do reverb) quebrou uma garantia de outra feature (SC-003 do 008: pico ≤ teto de volume), e isso só apareceu ao rodar os testes do 008. O plano poderia ter um passo "garantias de features anteriores que esta mudança toca" (checar SC/SAFE das specs vizinhas), não só a constituição.
+- Ajustar uma decisão no meio da implementação (teto `min(1, max_volume)`) exigiu editar spec, research, data-model, contrato e plano à mão; o kit não tem um fluxo leve de "emenda" registrada.

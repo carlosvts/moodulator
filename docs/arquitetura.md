@@ -16,7 +16,10 @@ moodulator/
 │   ├── stretch.rs    # interno: WSOLA (time-stretch, seek, loop) + Speed
 │   ├── filter.rs     # interno: filtro de timbre (SVF TPT, 006/D-43)
 │   ├── resample.rs   # interno: pitch shift (sinc/Kaiser, 007/D-44): WSOLA (v ÷ tom) → reamostrador (× tom)
-│   ├── reverb.rs     # interno: reverb FDN 8 linhas (008/D-45). Cadeia: WSOLA → reamostrador → filtro → reverb → volume
+│   ├── reverb.rs     # interno: reverb FDN 8 linhas (008/D-45)
+│   ├── compressor.rs # interno: compressor de um botão (009/D-46), antes do volume
+│   ├── limiter.rs    # interno: limitador de pico sempre ligado, lookahead 2 ms, teto min(1, max_volume) (009/D-46)
+│   │                 # Cadeia: WSOLA → reamostrador → filtro → reverb → compressor → volume → limitador → fade → guarda
 │   └── decoder.rs    # interno: symphonia, arquivo -> samples
 ├── examples/         # demos; o main só chama a lib
 ├── moodulator-py/    # binding Python (marco 4, D-35): crate próprio no mesmo workspace
@@ -25,7 +28,7 @@ moodulator/
 │   ├── examples/ e tests/ (pytest)
 │   └── pyproject.toml  # maturin; módulo Python "moodulator"
 ├── demo/             # demo do marco 5 (D-40, D-41): mão -> velocidade; deps próprias, fora da lib
-│   ├── control.py    # lógica pura (altura -> velocidade, One Euro, mão perdida), testada em tests/
+│   ├── control.py    # lógica pura (eixos das mãos, One Euro, papéis das mãos, tecla de compressão), testada em tests/
 │   ├── hand_speed.py # câmera/vídeo -> MediaPipe -> control -> Player.set_speed; janela e teclas
 │   └── get_model.sh  # baixa o modelo de mão (models/, fora do git)
 └── docs/

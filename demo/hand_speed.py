@@ -2,7 +2,8 @@
 spec 006, a posição horizontal controla o timbre (esquerda abafado, direita
 brilhante; --no-tone desliga); com a spec 007, a pinça polegar-indicador controla
 o tom (fechada = grave, aberta = agudo; --no-pitch desliga); com a spec 008, a
-altura da segunda mão controla o reverb (sem segunda mão = seco; --no-reverb desliga).
+altura da segunda mão controla o reverb (sem segunda mão = seco; --no-reverb desliga); com a
+spec 009, a tecla c alterna a compressão (0 <-> 0,7).
 
     python demo/hand_speed.py --music musics/i-wish-you-love.mp3            # webcam 0
     python demo/hand_speed.py --music ... --video demo/videos/mao.mp4      # vídeo
@@ -37,6 +38,7 @@ from control import (  # noqa: E402
     HandPitchController,
     HandReverbController,
     HandRoles,
+    toggle_compression,
     HandSpeedController,
     HandToneController,
     openness_to_axis,
@@ -250,12 +252,16 @@ def draw_hud(
             if reverb_on
             else "reverb off (--no-reverb)"
         ),
+        (
+            f"comp {status.compression_target:.2f} (now {status.compression:.2f})"
+            f" GR {status.compression_reduction_db:.1f} dB  lim {status.limiter_reduction_db:.1f} dB"
+        ),
         f"player {repr(status.state).split('.')[-1]}",
-        "space: pause/play   q/esc: quit",
+        "space: pause/play   c: compression   q/esc: quit",
     ]
     if notice:
         lines.insert(0, notice)
-    cv2.rectangle(frame, (8, 8), (380, 18 + 26 * len(lines)), (0, 0, 0), -1)
+    cv2.rectangle(frame, (8, 8), (460, 18 + 26 * len(lines)), (0, 0, 0), -1)
     for i, text in enumerate(lines):
         color = yellow if (notice and i == 0) or text.startswith("hand: NO") else white
         cv2.putText(frame, text, (16, 32 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 1)
@@ -452,6 +458,9 @@ def run(args) -> int:
                     player.pause()
                 elif st == moodulator.PlaybackState.Paused:
                     player.play()
+            if key == ord("c") and not device_lost:
+                # Tecla c (009): alterna a compressão 0 <-> 0,7.
+                player.set_compression(toggle_compression(player.status().compression_target))
             if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
     except KeyboardInterrupt:

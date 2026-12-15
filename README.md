@@ -21,6 +21,8 @@ The core does audio only. Deciding *what* to do (reacting to a face, a hand, a r
 - **Tone filter** in real time: one `tone` knob from -1 (muffled, low-pass) through 0 (original) to +1 (thin/bright, high-pass), plus resonance for a "wah" sound. Gain is compensated, so it never goes above the volume ceiling.
 - **Pitch shift** in real time: pitch ratio 0.5 to 2.0 (±12 semitones) without changing the speed; works together with time-stretch (if the two can't both be met, speed wins). Own windowed-sinc resampler with anti-aliasing; pitch 1.0 is bit-for-bit the original.
 - **Reverb** in real time: one knob from 0 (dry, bit-for-bit original) to 1 (big hall, ~3.5 s tail). Own 8-line feedback delay network; level-compensated and never above the volume ceiling. Pause freezes the tail, seek clears it, and at the end of the song the tail rings out.
+- **Always-on peak limiter**: the output never goes above `min(1, max_volume)`, with no clipping distortion (2 ms look-ahead). Below the ceiling it changes nothing.
+- **Compression** with one knob from 0 (off, bit-for-bit original) to 1 (quiet and loud parts much closer), level-compensated.
 - **Control API**: play, pause, stop, seek, loop, volume, speed, BPM, tone, resonance, pitch, reverb, wait with timeout, and a status snapshot (state, position, speed, latency, clamps).
 - **Safe by default**: out-of-range values are clamped (with a single warning), a volume ceiling is set when opening, and changes ramp instead of jumping.
 - **Resilient**: if the audio device disappears (e.g. Bluetooth headphones turned off) the player reports `DeviceLost` instead of hanging.
@@ -54,6 +56,7 @@ player.set_tone(-0.6)      # muffled (low-pass); +0.6 = bright; 0 = original
 player.set_resonance(3.0)  # "wah" near the cutoff, 0.707..4
 player.set_pitch(1.5)      # +7 semitones, same speed; 2 ** (st / 12)
 player.set_reverb(0.6)     # room ambience: 0 = dry, 1 = big hall
+player.set_compression(0.7)  # denser sound: 0 = off, 1 = heavily compressed
 player.wait(5.0)           # wait up to 5 s (Ctrl+C works)
 player.stop()
 ```
@@ -77,7 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Examples: `cargo run --release --example control_demo song.mp3` (also `play_file`, `play_speed`, `speed_sweep`, `tone_sweep`, `pitch_sweep`, `reverb_sweep`).
+Examples: `cargo run --release --example control_demo song.mp3` (also `play_file`, `play_speed`, `speed_sweep`, `tone_sweep`, `pitch_sweep`, `reverb_sweep`, `dynamics_sweep`).
 
 ## Hand demo
 
@@ -97,7 +100,7 @@ No music ships with the repository. Use your own files (MP3, WAV, FLAC, OGG…);
 
 | Path | What |
 |---|---|
-| `src/` | Rust core: decoder, WSOLA time-stretch, tone filter (SVF), pitch resampler (windowed sinc), reverb (FDN), player and audio thread |
+| `src/` | Rust core: decoder, WSOLA time-stretch, tone filter (SVF), pitch resampler (windowed sinc), reverb (FDN), compressor, peak limiter, player and audio thread |
 | `examples/` | Rust examples |
 | `moodulator-py/` | Python bindings (PyO3), stubs, tests, Python example |
 | `demo/` | Hand-height → speed demo (OpenCV + MediaPipe) |
@@ -107,7 +110,7 @@ No music ships with the repository. Use your own files (MP3, WAV, FLAC, OGG…);
 
 ## Status
 
-Milestones 1–5 are done: playback, real-time time-stretch, control API, Python bindings and the webcam demo. Milestone 6 (this README, visuals, repo cleanup) is in progress. After it come the extra features: tone filter (`specs/006-tone-filter`), pitch shift (`specs/007-pitch-shift`) and reverb (`specs/008-reverb`); next: limiter/compressor, then a state-machine helper. More ideas are listed in [`docs/escopo_mvp.md`](docs/escopo_mvp.md). See [`docs/marcos.md`](docs/marcos.md).
+Milestones 1–5 are done: playback, real-time time-stretch, control API, Python bindings and the webcam demo. Milestone 6 (this README, visuals, repo cleanup) is in progress. After it come the extra features: tone filter (`specs/006-tone-filter`), pitch shift (`specs/007-pitch-shift`), reverb (`specs/008-reverb`) and limiter/compressor (`specs/009-limiter-compressor`); next: a state-machine helper. More ideas are listed in [`docs/escopo_mvp.md`](docs/escopo_mvp.md). See [`docs/marcos.md`](docs/marcos.md).
 
 ## Development
 

@@ -1,4 +1,4 @@
-# Demo: a altura da mão controla a velocidade da música (marco 5); a posição horizontal, o timbre (006); a pinça, o tom (007); a segunda mão, o reverb (008)
+# Demo: a altura da mão controla a velocidade da música (marco 5); a posição horizontal, o timbre (006); a pinça, o tom (007); a segunda mão, o reverb (008); a tecla c, a compressão (009)
 
 Levante a mão e a música acelera (até 2×); abaixe e ela desacelera (até 0,5×); com a mão no meio, toca normal. O tom não muda. Sem mão no quadro, a velocidade volta sozinha ao normal em ~2,5 s.
 
@@ -54,7 +54,7 @@ python demo/hand_speed.py --music musics/i-wish-you-love.mp3 --video demo/videos
 
 Em sessões Wayland (ex.: Fedora) a demo usa o Qt pelo XWayland (`QT_QPA_PLATFORM=xcb`, padrão da demo), porque o OpenCV do pip não traz o plugin `wayland`. Se a janela ainda não abrir, faltam bibliotecas do X: `sudo dnf install xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil libxkbcommon-x11`.
 
-Teclas na janela: **espaço** pausa/retoma, **q** ou **Esc** sai. Fechar a janela ou Ctrl+C também saem.
+Teclas na janela: **espaço** pausa/retoma, **c** liga/desliga a compressão (0 ↔ 0,7; a janela mostra a redução do compressor e do limitador), **q** ou **Esc** sai. Fechar a janela ou Ctrl+C também saem.
 
 ## Vídeo de teste
 

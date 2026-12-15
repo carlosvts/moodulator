@@ -416,3 +416,14 @@ def test_reverb_jitter_is_small():
         t += 1 / 30
     # Mesmo critério do timbre (±0,05 em -1..1 = ±0,025 em 0..1).
     assert max(abs(v - 0.5) for v in vals) <= 0.025
+
+
+# --- Compressão por tecla (spec 009) -------------------------------------------
+
+
+def test_toggle_compression():
+    assert control.toggle_compression(0.0) == control.COMPRESSION_ON == 0.7
+    assert control.toggle_compression(0.7) == 0.0
+    assert control.toggle_compression(0.3) == 0.0  # qualquer valor ligado desliga
+    on = control.toggle_compression(0.0)
+    assert control.toggle_compression(on) == 0.0

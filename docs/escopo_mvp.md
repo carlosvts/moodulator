@@ -21,9 +21,10 @@ Escolhida primeiro: **filtro de timbre** (`specs/006-...`). As demais ficam aqui
 - Detecção automática de BPM (para `set_bpm` sem informar o BPM original).
 - Pitch shift (mudar o tom sem mudar a velocidade): **feito**, `specs/007-pitch-shift` (D-44).
 - Reverb (um botão, segunda mão na demo): **feito**, `specs/008-reverb` (D-45).
-- Limitador sempre ligado + compressão opcional: **próxima**, `specs/009-...` (D-45); substitui o clamp da soma seco+molhado do reverb.
+- Limitador sempre ligado + compressão opcional: **feito**, `specs/009-limiter-compressor` (D-46); substituiu o clamp da soma seco+molhado do reverb.
+- Ideia futura (fora do 009, D-46): parâmetros clássicos da compressão (limiar, razão, ataque, soltura) e limitador por "true peak".
 - Múltiplas faixas / stems, crossfade entre músicas.
-- Helper de máquina de estados em Python (D-16): estados → parâmetros, com transições suaves e histerese. **Por último** (Carlos, 2026-12-15).
+- Helper de máquina de estados em Python (D-16): estados → parâmetros, com transições suaves e histerese. **Próxima** (Carlos, 2026-12-15).
 - Nó ROS 2 expondo o player (tópicos/serviços).
 - Novas demos: presença/distância, gesto → timbre, expressão → BPM (esta infere emoção: princípio III).
 - CI (GitHub Actions) + wheel manylinux + PyPI (D-38; exige licença).

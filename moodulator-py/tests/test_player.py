@@ -33,6 +33,11 @@ STATUS_FIELDS = {
     "reverb_target": float,
     "reverb": float,
     "reverb_clamps": int,
+    "compression_target": float,
+    "compression": float,
+    "compression_clamps": int,
+    "compression_reduction_db": float,
+    "limiter_reduction_db": float,
 }
 
 

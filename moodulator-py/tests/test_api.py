@@ -9,7 +9,7 @@ PYI = Path(__file__).resolve().parents[1] / "moodulator.pyi"
 
 CONTRACT = {
     "PlaybackState": ["Playing", "Paused", "Stopped", "Finished", "DeviceLost", "is_terminal"],
-    "PlayerOptions": ["max_volume", "bpm", "looping", "rewind_on_end", "tone", "resonance", "pitch", "reverb"],
+    "PlayerOptions": ["max_volume", "bpm", "looping", "rewind_on_end", "tone", "resonance", "pitch", "reverb", "compression"],
     "Status": [
         "state", "position", "duration", "speed_target", "speed", "volume_target", "volume",
         "max_volume", "bpm", "stream_errors", "buffer_frames", "latency_ms",
@@ -17,10 +17,12 @@ CONTRACT = {
         "tone_target", "tone", "resonance", "tone_clamps", "resonance_clamps",
         "pitch_target", "pitch", "pitch_clamps",
         "reverb_target", "reverb", "reverb_clamps",
+        "compression_target", "compression", "compression_clamps",
+        "compression_reduction_db", "limiter_reduction_db",
     ],
     "Player": [
         "open", "open_with", "play", "pause", "stop", "wait",
-        "set_speed", "set_bpm", "set_volume", "set_tone", "set_resonance", "set_pitch", "set_reverb", "set_looping",
+        "set_speed", "set_bpm", "set_volume", "set_tone", "set_resonance", "set_pitch", "set_reverb", "set_compression", "set_looping",
         "seek", "status",
     ],
     "MoodulatorError": [],
