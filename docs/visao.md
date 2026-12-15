@@ -26,7 +26,7 @@ Inspirada na mixagem de áudio do projeto Moktak (via attention-aware-toy), mas 
 ## Identidade
 
 - Nome: **moodulator**. Não usar "Lain": é marca registrada, e Lain continua sendo o nome do projeto separado em C (lain-audio).
-- Mascote: vaca em pixel art.
+- Mascote: vaca em pixel art atrás de uma mesa de mixagem; wordmark **m●●dulator** (os dois "o" são os olhos). Arquivos em `assets/` (D-42).
 
 ## Relação com o lain-audio
 

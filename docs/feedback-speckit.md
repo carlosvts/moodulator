@@ -23,3 +23,8 @@ Observações coletadas ao usar o `speckit-hri` no moodulator.
 - Para uma feature cujo "produto" é a própria API (lib), a regra "spec sem detalhes de API" briga com o objetivo. Mantive a spec agnóstica e pus o formato da API em `contracts/` já na fase de spec, antes do `/speckit-plan`. O kit poderia prever isso para projetos do tipo biblioteca.
 - A entrevista (3 rodadas) rendeu mais que o limite de 3 `[NEEDS CLARIFICATION]` do `/speckit-specify`; usei a seção Clarifications para registrar tudo.
 - O Signal Contract presume que o software infere estados; num core de áudio desacoplado da visão (D-16) a coluna "Inferred state" vira sempre "não se aplica".
+
+## 2026-12-15 — Marco 6 (README, artes, organização)
+
+- O marco 6 foi feito sem spec/plano/tarefas, por escolha do Carlos: é trabalho de documentação e identidade visual, sem comportamento novo. O kit não diz quando uma feature é "pequena demais" para o fluxo completo; um caminho curto (ex.: só checklist) ajudaria.
+- No 005 (demo com câmera), o Signal Contract e o PRIV- funcionaram bem; a seção HRI pegou o indicador de câmera ativa e o "nada gravado" antes da implementação.

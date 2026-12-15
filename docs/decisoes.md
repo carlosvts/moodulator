@@ -147,6 +147,13 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Dependências da demo (`mediapipe`, que traz `opencv-contrib-python`) no mesmo `.venv` do marco 4, via `demo/requirements.txt`.
 - Limite de variação da altura: **3 alturas/s** (`HandSpeedController.MAX_RATE`), aplicado depois do One Euro e independente dele (SAFE-002): o filtro quase não suaviza movimentos rápidos; com o limite, a velocidade muda no máximo ~15 % por quadro a 30 Hz. Confirmado pelo Carlos após o teste ao vivo (sem tremor nem estalo).
 
+### D-42 — Marco 6: identidade visual, README e repositório (2026-12-15)
+- Sem o fluxo completo do spec kit (escolha do Carlos: só artes, README e organização).
+- Artes do artefato "Moodulate Logo" adaptadas para o nome certo: wordmark **m●●dulator** (os dois "o" são os olhos amarelos da vaca).
+- Formato: SVG em `assets/`, com o texto da fonte Fredoka (OFL) convertido em contornos; o mascote já é pixel art em SVG.
+- `musics/` sai do git (`git rm --cached`; a música tem direitos autorais); cada um usa o próprio arquivo de áudio. O histórico antigo não é reescrito.
+- README da raiz em **inglês**; os docs continuam em português.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

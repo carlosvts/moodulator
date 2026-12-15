@@ -1,0 +1,112 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="moodulator: pixel-art cow mascot next to the moodulator wordmark" width="640">
+</p>
+
+<p align="center">
+  <b>Real-time audio modulation in Rust, with Python bindings.</b><br>
+  Built for human-robot interaction: let a camera, a gesture or a robot change the music while it plays.
+</p>
+
+---
+
+**moodulator** (*mood* + *modulate*) plays an audio file and lets you change its **speed without changing its pitch**, its volume and its position, live, from Rust or Python. Every control call returns immediately (well under a millisecond) and the change is applied with a smooth ramp, so you can call it from a computer-vision loop on every frame.
+
+The core does audio only. Deciding *what* to do (reacting to a face, a hand, a robot state) lives in your Python code, on top of the library.
+
+<!-- GIF of the hand demo goes here: assets/demo.gif -->
+
+## Features
+
+- **Time-stretch in real time** (WSOLA): speed 0.25× to 4×, same pitch; or set a target BPM.
+- **Control API**: play, pause, stop, seek, loop, volume, speed, BPM, wait with timeout, and a status snapshot (state, position, speed, latency, clamps).
+- **Safe by default**: out-of-range values are clamped (with a single warning), a volume ceiling is set when opening, and changes ramp instead of jumping.
+- **Resilient**: if the audio device disappears (e.g. Bluetooth headphones turned off) the player reports `DeviceLost` instead of hanging.
+- **Python bindings** (PyO3 + maturin): `import moodulator`, same API as Rust, with typed exceptions and stubs for autocompletion.
+- **Hand demo**: raise your hand and the music speeds up, lower it and it slows down (OpenCV + MediaPipe, see [`demo/`](demo/)).
+
+Linux only for now (x86_64), via ALSA/PulseAudio/PipeWire.
+
+## Quick start (Python)
+
+You need Rust, Python ≥ 3.10 and the ALSA headers (`libasound2-dev` on Ubuntu/Debian, `alsa-lib-devel` on Fedora).
+
+```sh
+git clone git@github.com:carlosvts/moodulator.git && cd moodulator
+python3 -m venv .venv && . .venv/bin/activate
+pip install "maturin>=1.16,<2"
+maturin develop --release -m moodulator-py/Cargo.toml
+```
+
+```python
+import time
+import moodulator as md
+
+player = md.Player.open_with("song.mp3", md.PlayerOptions(max_volume=0.8))
+player.play()
+time.sleep(3)
+player.set_speed(1.5)      # 50% faster, same pitch
+time.sleep(3)
+player.set_speed(0.75)     # slower
+player.wait(5.0)           # wait up to 5 s (Ctrl+C works)
+player.stop()
+```
+
+More in [`moodulator-py/README.md`](moodulator-py/README.md) (in Portuguese).
+
+## Quick start (Rust)
+
+```rust
+use moodulator::player::{Player, PlayerOptions};
+use std::{thread::sleep, time::Duration};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let player = Player::open_with("song.mp3", PlayerOptions { max_volume: 0.8, ..Default::default() })?;
+    player.play();
+    sleep(Duration::from_secs(3));
+    player.set_speed(1.5);
+    player.wait_timeout(Duration::from_secs(5));
+    player.stop();
+    Ok(())
+}
+```
+
+Examples: `cargo run --release --example control_demo song.mp3` (also `play_file`, `play_speed`, `speed_sweep`).
+
+## Hand demo
+
+```sh
+pip install -r demo/requirements.txt
+bash demo/get_model.sh
+python demo/hand_speed.py --music song.mp3 --timing
+```
+
+Hand at the bottom → 0.5×, middle → 1×, top → 2×. No hand → back to 1× in about 2.5 s. Measured on Linux: about 55–66 ms from camera frame to speed command, about 130 ms estimated from hand to sound. Nothing is recorded or sent anywhere. Details in [`demo/README.md`](demo/README.md).
+
+## Audio files
+
+No music ships with the repository. Use your own files (MP3, WAV, FLAC, OGG…); the examples and docs assume something like `musics/song.mp3` (the `musics/` folder is git-ignored). Python tests that need audio are skipped when `musics/i-wish-you-love.mp3` is missing.
+
+## Project layout
+
+| Path | What |
+|---|---|
+| `src/` | Rust core: decoder, WSOLA time-stretch, player and audio thread |
+| `examples/` | Rust examples |
+| `moodulator-py/` | Python bindings (PyO3), stubs, tests, Python example |
+| `demo/` | Hand-height → speed demo (OpenCV + MediaPipe) |
+| `assets/` | Logo, wordmark and mascot (SVG) |
+| `docs/` | Vision, decisions, architecture, milestones (Portuguese) |
+| `specs/` | Spec-driven development artifacts per milestone (HRI spec kit) |
+
+## Status
+
+Milestones 1–5 are done: playback, real-time time-stretch, control API, Python bindings and the webcam demo. Milestone 6 (this README, visuals, repo cleanup) is in progress. Extra mixing features (multiple tracks, effects) come after that. See [`docs/marcos.md`](docs/marcos.md).
+
+## Development
+
+```sh
+cargo fmt --all --check && cargo clippy --all-targets && cargo test
+pytest moodulator-py/tests demo/tests
+```
+
+Built with [cpal](https://github.com/RustAudio/cpal), [symphonia](https://github.com/pdeljanov/Symphonia), [PyO3](https://pyo3.rs) and [maturin](https://www.maturin.rs). Logo font: [Fredoka](https://github.com/hafontia/Fredoka-One) (SIL OFL 1.1), converted to outlines.
