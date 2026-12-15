@@ -53,13 +53,14 @@ jobs:
       # manylinux_2_28 (glibc 2.28): roda no Ubuntu 20.04+, Debian 10+, Fedora, Raspberry Pi OS.
       # A libasound NÃO vai na wheel: usa a do sistema, que acha os plugins do
       # PipeWire/PulseAudio (research R1). --auditwheel warn só registra essa dependência.
+      # `manylinux: "2_28"` já vira --compatibility manylinux_2_28 (não repetir em args).
       - uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.arch }}
           manylinux: "2_28"
           before-script-linux: dnf install -y alsa-lib-devel
           args: >-
-            --release --compatibility manylinux_2_28 --auditwheel warn
+            --release --auditwheel warn
             -m moodulator-py/Cargo.toml --out dist
       - uses: actions/upload-artifact@v4
         with:
