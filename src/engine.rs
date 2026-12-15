@@ -10,11 +10,17 @@ use crate::player::PlaybackState;
 use crate::stretch::{Speed, Wsola};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 /// Duração dos fades de play/pause/stop/seek (evita estalo; AUD-003).
 const FADE_SECONDS: f32 = 0.010;
 /// Duração da rampa de volume (TIM-002, D-19).
 const VOLUME_RAMP_SECONDS: f32 = 0.2;
+
+/// Sem callback por mais que isto (depois do primeiro): dispositivo perdido (D-29, D-34).
+pub(crate) const STALL_LIMIT: Duration = Duration::from_millis(500);
+/// Tolerância até o primeiro callback (ex.: fone Bluetooth acordando).
+pub(crate) const STARTUP_GRACE: Duration = Duration::from_secs(2);
 
 /// f32 atômico (bits num AtomicU32), como no `Speed`.
 pub(crate) struct AtomicF32(AtomicU32);
@@ -128,6 +134,8 @@ pub(crate) struct Shared {
     pub(crate) duration: f64,
     pub(crate) max_volume: f32,
     pub(crate) bpm: Option<f32>,
+    /// Ao chegar no fim sem loop: volta para Paused em 0 s (D-30).
+    pub(crate) rewind_on_end: bool,
 
     // Pedidos (Player -> callback).
     pub(crate) requested: AtomicU8,
@@ -147,6 +155,12 @@ pub(crate) struct Shared {
     pub(crate) latency_ms: AtomicF32,
     pub(crate) stream_errors: AtomicU64,
 
+    // Saúde do dispositivo (D-29).
+    /// +1 a cada callback de áudio; a thread de áudio verifica se anda.
+    pub(crate) heartbeat: AtomicU64,
+    /// O callback de erro viu o dispositivo sumir.
+    pub(crate) device_lost: AtomicBool,
+
     // Limites e avisos (só na thread de quem chama).
     pub(crate) speed_limit: LimitTracker,
     pub(crate) volume_limit: LimitTracker,
@@ -165,6 +179,7 @@ impl Shared {
         max_volume: f32,
         bpm: Option<f32>,
         looping: bool,
+        rewind_on_end: bool,
     ) -> Self {
         let volume = 1.0f32.min(max_volume);
         Self {
@@ -172,6 +187,7 @@ impl Shared {
             duration,
             max_volume,
             bpm,
+            rewind_on_end,
             requested: AtomicU8::new(Request::Pause as u8),
             speed: Speed::new(1.0),
             volume_target: AtomicF32::new(volume),
@@ -184,6 +200,8 @@ impl Shared {
             buffer_frames: AtomicU32::new(0),
             latency_ms: AtomicF32::new(f32::NAN),
             stream_errors: AtomicU64::new(0),
+            heartbeat: AtomicU64::new(0),
+            device_lost: AtomicBool::new(false),
             speed_limit: LimitTracker::new(),
             volume_limit: LimitTracker::new(),
             seek_limit: LimitTracker::new(),
@@ -199,6 +217,11 @@ impl Shared {
 
     pub(crate) fn state(&self) -> PlaybackState {
         PlaybackState::from_u8(self.state.load(Ordering::Acquire))
+    }
+
+    /// Só para a thread de áudio, depois de soltar o stream (o Engine já não roda).
+    pub(crate) fn set_state(&self, state: PlaybackState) {
+        self.state.store(state.to_u8(), Ordering::Release);
     }
 }
 
@@ -331,7 +354,11 @@ impl Engine {
                 *s = (self.wsola.next_sample() * gain).clamp(-1.0, 1.0);
             }
             if self.wsola.is_finished() {
-                self.state = PlaybackState::Finished;
+                if self.shared.rewind_on_end {
+                    self.rewind();
+                } else {
+                    self.state = PlaybackState::Finished;
+                }
                 break;
             }
         }
@@ -339,6 +366,23 @@ impl Engine {
         // Se parou/terminou no meio do buffer, o resto é silêncio.
         out[written..].fill(0.0);
         self.publish();
+    }
+
+    /// Fim com `rewind_on_end` (D-30): volta para 0 s e fica pausado até um novo `play()`.
+    fn rewind(&mut self) {
+        self.wsola.seek(0);
+        self.pending_seek = None;
+        // O fim natural do WSOLA já é silêncio; fade 0 faz o próximo play entrar com fade-in.
+        self.fade = 0.0;
+        self.state = PlaybackState::Paused;
+        // Sem isto o próximo buffer leria "Play" de novo e tocaria sozinho (SAFE-002).
+        // compare_exchange só troca se ainda for Play: um stop() concorrente vence.
+        let _ = self.shared.requested.compare_exchange(
+            Request::Play as u8,
+            Request::Pause as u8,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
     }
 
     /// Publica a telemetria (atomics; D-25).
@@ -353,6 +397,42 @@ impl Engine {
     }
 }
 
+/// Vigia o `heartbeat` do callback (D-29). Vive na thread de áudio.
+///
+/// Lógica pura: recebe o contador e o instante atual, então dá para testar
+/// sem dispositivo e sem esperar de verdade.
+pub(crate) struct Watchdog {
+    last: u64,
+    last_change: Instant,
+    started: bool,
+}
+
+impl Watchdog {
+    pub(crate) fn new(now: Instant) -> Self {
+        Self {
+            last: 0,
+            last_change: now,
+            started: false,
+        }
+    }
+
+    /// `true` se o dispositivo parece perdido: o contador não anda há tempo demais.
+    pub(crate) fn check(&mut self, count: u64, now: Instant) -> bool {
+        if count != self.last {
+            self.last = count;
+            self.last_change = now;
+            self.started = true;
+            return false;
+        }
+        let limit = if self.started {
+            STALL_LIMIT
+        } else {
+            STARTUP_GRACE
+        };
+        now.duration_since(self.last_change) > limit
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,8 +443,12 @@ mod tests {
 
     /// Engine mono com `samples` de entrada e teto `max_volume`.
     fn engine(samples: Vec<f32>, max_volume: f32) -> (Engine, Arc<Shared>) {
+        engine_with(samples, max_volume, false)
+    }
+
+    fn engine_with(samples: Vec<f32>, max_volume: f32, rewind: bool) -> (Engine, Arc<Shared>) {
         let duration = samples.len() as f64 / RATE as f64;
-        let shared = Arc::new(Shared::new(RATE, duration, max_volume, None, false));
+        let shared = Arc::new(Shared::new(RATE, duration, max_volume, None, false, rewind));
         let audio = RawAudio {
             samples,
             sample_rate: RATE,
@@ -534,5 +618,99 @@ mod tests {
         assert_eq!(shared.state(), PlaybackState::Playing);
         // Depois do fade-in inicial, nunca fica mudo.
         assert!(out[RATE as usize..].iter().all(|&s| s > 0.4));
+    }
+
+    #[test]
+    fn watchdog_quiet_while_heartbeat_moves() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::new(t0);
+        // 1 h de callbacks a cada ~12 ms: nunca dispara (SC-002).
+        for i in 1..=300_000u64 {
+            assert!(!w.check(i, t0 + Duration::from_millis(i * 12)));
+        }
+    }
+
+    #[test]
+    fn watchdog_fires_after_stall_limit() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::new(t0);
+        assert!(!w.check(1, t0)); // primeiro callback
+        assert!(!w.check(1, t0 + Duration::from_millis(499)));
+        assert!(w.check(1, t0 + Duration::from_millis(501)));
+    }
+
+    #[test]
+    fn watchdog_startup_grace() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::new(t0);
+        // Antes do primeiro callback, a tolerância é de 2 s.
+        assert!(!w.check(0, t0 + Duration::from_millis(1_500)));
+        assert!(!w.check(0, t0 + Duration::from_millis(2_000)));
+        assert!(w.check(0, t0 + Duration::from_millis(2_001)));
+    }
+
+    fn max_jump(s: &[f32]) -> f32 {
+        s.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn rewind_on_end_pauses_at_start() {
+        let (mut e, shared) = engine_with(dc(0.5), 1.0, true);
+        shared.request(Request::Play);
+        run(&mut e, 100); // ~1,2 s > 0,5 s
+        assert_eq!(shared.state(), PlaybackState::Paused);
+        assert_eq!(shared.position.load(), 0.0);
+        assert_eq!(
+            shared.requested.load(Ordering::Acquire),
+            Request::Pause as u8
+        );
+
+        // SAFE-002: não toca sozinho depois de voltar ao início.
+        assert_eq!(peak(&run(&mut e, 50)), 0.0);
+
+        // play() recomeça do início, partindo do silêncio com fade-in (sem degrau).
+        shared.request(Request::Play);
+        let restart = run(&mut e, 10);
+        assert_eq!(shared.state(), PlaybackState::Playing);
+        assert!(shared.position.load() < 0.2);
+        assert!(peak(&restart) > 0.4, "voltou a tocar");
+        let fade_step = 0.5 / (FADE_SECONDS * RATE as f32);
+        let jump = max_jump(&restart);
+        assert!(jump <= fade_step * 1.5, "salto de {jump}");
+    }
+
+    #[test]
+    fn rewind_off_still_finishes() {
+        let (mut e, shared) = engine_with(dc(0.5), 1.0, false);
+        shared.request(Request::Play);
+        run(&mut e, 100);
+        assert_eq!(shared.state(), PlaybackState::Finished);
+    }
+
+    #[test]
+    fn loop_wins_over_rewind() {
+        let (mut e, shared) = engine_with(dc(0.5), 1.0, true);
+        shared.looping.store(true, Ordering::Relaxed);
+        shared.request(Request::Play);
+        run(&mut e, 300);
+        assert_eq!(shared.state(), PlaybackState::Playing);
+    }
+
+    #[test]
+    fn rewind_does_not_override_stop() {
+        // O CAS só troca Play -> Pause; se o pedido já é Stop, fica Stop.
+        let (mut e, shared) = engine_with(dc(0.5), 1.0, true);
+        shared.request(Request::Play);
+        run(&mut e, 100);
+        shared.request(Request::Stop);
+        e.rewind();
+        assert_eq!(
+            shared.requested.load(Ordering::Acquire),
+            Request::Stop as u8
+        );
+        run(&mut e, 2);
+        assert_eq!(shared.state(), PlaybackState::Stopped);
     }
 }

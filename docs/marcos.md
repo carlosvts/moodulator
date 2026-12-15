@@ -7,6 +7,7 @@ Ajustáveis, sem datas fixas. Um por vez.
 | 1 | Rust puro: tocar um arquivo de áudio | **Concluído** (toca arquivo completo; decoder e player em módulos) |
 | 2 | Alterar velocidade/BPM em tempo real (time-stretch, sem mudar o tom) | **Concluído** (WSOLA; teste de escuta ok em 2026-11-07; latência estimada em ~76 ms, D-15) |
 | 3 | API Rust limpa e pequena | **Concluído** (2026-11-07; latência medida ~68 ms; pior chamada 111 µs e escuta ok em 2026-12-10; teste com colegas → marco 4, D-27) |
+| 3.5 | Robustez antes do binding (`specs/003-enhancing`, D-29 a D-34): `DeviceLost`, `wait_timeout`, `rewind_on_end`, mensagens `MOODULATOR[...]` | **Implementado** (2026-12-10); validação manual pendente (T017–T019) |
 | 4 | Binding PyO3 + maturin, `import moodulator` funcionando | **Próximo** |
 | 5 | Demo com OpenCV controlando o áudio | Pendente |
 | 6 | README, GIF da demo e repositório organizado | Pendente |

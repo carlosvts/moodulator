@@ -24,4 +24,15 @@ Esperado:
 
 ## Resultado
 
-- (preencher após a validação)
+### Automático (2026-12-10)
+
+- `cargo fmt --check`, `cargo clippy --all-targets`: limpos. `cargo test`: 32 passaram (novos: 3 do Watchdog — inclusive 1 h simulada sem disparo e 499/501 ms; `wait_timeout`; 4 de `rewind_on_end`).
+- `grep eprintln src/`: só em `src/log.rs` (SC-005 na lib). Os exemplos mantêm `[INFO]` próprio (fora do escopo, spec Assumptions).
+- n/a confirmados (T020): PRIV-001..003 (nenhum dado de pessoa; mensagens só no stderr local), SAFE-003, AUD-004..006 (inalterados, D-16).
+- Observação: no fim do arquivo, se o áudio não termina em silêncio (ex.: teste com sinal constante), o WSOLA corta seco — comportamento anterior ao 003; músicas reais terminam em silêncio. Registrado, não corrigido (fora do escopo).
+
+### Manual (pendente, Carlos)
+
+- T017: desligar o fone Bluetooth 10× → tempo de detecção.
+- T018: 1 h no alto-falante → 0 `DeviceLost`.
+- T019: `control_demo` → `wait_timeout` ±50 ms, rewind sem estalo, prefixos; `speed_sweep` ≤ 1 ms.

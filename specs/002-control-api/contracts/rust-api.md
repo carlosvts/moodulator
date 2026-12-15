@@ -1,5 +1,7 @@
 # Contrato: API Rust do marco 3 (aprovado em 2026-11-07)
 
+> Atualizado pelo 003-enhancing: `PlaybackState::DeviceLost`, `PlayerOptions::rewind_on_end`, `Player::wait_timeout`. Ver [003 contracts](../../003-enhancing/contracts/rust-api.md).
+
 O core só modula áudio; não conhece visão nem "mood" (D-16).
 
 ```rust

@@ -1,3 +1,7 @@
+// `#[macro_use]` deixa warn!/error! visíveis nos módulos declarados depois deste.
+#[macro_use]
+mod log;
+
 pub mod error;
 pub mod player;
 

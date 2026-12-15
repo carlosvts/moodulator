@@ -6,10 +6,11 @@
 //! O áudio roda numa thread própria, dona do stream do cpal (D-22).
 
 use crate::decoder::{RawAudio, load_music};
-use crate::engine::{Checked, Engine, LimitTracker, Request, Shared, check};
+use crate::engine::{Checked, Engine, LimitTracker, Request, Shared, Watchdog, check};
 use crate::error::MoodError;
 use crate::stretch::{Speed, Wsola};
 use cpal::{
+    ErrorKind,
     SampleFormat::F32,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
@@ -17,7 +18,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Teto absoluto de volume (+12 dB), D-19.
 const ABSOLUTE_MAX_VOLUME: f32 = 4.0;
@@ -34,12 +35,17 @@ pub enum PlaybackState {
     Stopped,
     /// Chegou ao fim sem loop. Terminal.
     Finished,
+    /// O dispositivo de áudio parou ou sumiu. Terminal (D-29).
+    DeviceLost,
 }
 
 impl PlaybackState {
-    /// `Stopped` e `Finished` são terminais: comandos são ignorados (D-26).
+    /// `Stopped`, `Finished` e `DeviceLost` são terminais: comandos são ignorados (D-26, D-29).
     pub fn is_terminal(self) -> bool {
-        matches!(self, PlaybackState::Stopped | PlaybackState::Finished)
+        matches!(
+            self,
+            PlaybackState::Stopped | PlaybackState::Finished | PlaybackState::DeviceLost
+        )
     }
 
     pub(crate) fn to_u8(self) -> u8 {
@@ -48,6 +54,7 @@ impl PlaybackState {
             PlaybackState::Paused => 1,
             PlaybackState::Stopped => 2,
             PlaybackState::Finished => 3,
+            PlaybackState::DeviceLost => 4,
         }
     }
 
@@ -56,6 +63,7 @@ impl PlaybackState {
             0 => PlaybackState::Playing,
             2 => PlaybackState::Stopped,
             3 => PlaybackState::Finished,
+            4 => PlaybackState::DeviceLost,
             _ => PlaybackState::Paused,
         }
     }
@@ -70,6 +78,9 @@ pub struct PlayerOptions {
     pub bpm: Option<f32>,
     /// Repetir a música ao chegar no fim.
     pub looping: bool,
+    /// Ao chegar no fim sem loop: volta para `Paused` em 0 s em vez de `Finished`,
+    /// esperando um novo `play()` (D-30). Com `looping`, o loop tem prioridade.
+    pub rewind_on_end: bool,
 }
 
 impl Default for PlayerOptions {
@@ -78,6 +89,7 @@ impl Default for PlayerOptions {
             max_volume: 1.0,
             bpm: None,
             looping: false,
+            rewind_on_end: false,
         }
     }
 }
@@ -144,6 +156,7 @@ impl Player {
             options.max_volume,
             options.bpm,
             options.looping,
+            options.rewind_on_end,
         ));
 
         // A thread de áudio monta o stream e avisa se deu certo.
@@ -202,6 +215,13 @@ impl Player {
                 .wait(done)
                 .unwrap_or_else(|e| e.into_inner());
         }
+    }
+
+    /// Espera no máximo `timeout`. Devolve `true` se o player terminou
+    /// (`Stopped`, `Finished` ou `DeviceLost`), `false` se o tempo acabou antes (D-31).
+    /// `Duration::ZERO` só consulta, sem esperar.
+    pub fn wait_timeout(&self, timeout: Duration) -> bool {
+        wait_done_timeout(&self.shared, timeout)
     }
 
     /// Velocidade (1.0 = original), 0.25..=4.0. Fora da faixa: limita e avisa uma vez.
@@ -302,7 +322,7 @@ impl Player {
             return false;
         }
         if !self.shared.terminal_warned.swap(true, Ordering::Relaxed) {
-            eprintln!("[WARN] player is stopped/finished; command ignored");
+            warn!("player is stopped/finished/device lost; command ignored");
         }
         true
     }
@@ -350,13 +370,13 @@ fn limited(tracker: &LimitTracker, name: &str, value: f64, min: f64, max: f64) -
         }
         Checked::Clamped(v) => {
             if tracker.record(true) {
-                eprintln!("[WARN] {name} {value:.3} outside {min:.3}..={max:.3}; using {v:.3}");
+                warn!("{name} {value:.3} outside {min:.3}..={max:.3}; using {v:.3}");
             }
             Some(v)
         }
         Checked::Invalid => {
             if tracker.record(true) {
-                eprintln!("[WARN] invalid {name} {value}; ignored");
+                warn!("invalid {name} {value}; ignored");
             }
             None
         }
@@ -375,9 +395,21 @@ fn audio_thread(audio: RawAudio, shared: Arc<Shared>, ready: SyncSender<Result<(
     };
     let _ = ready.send(Ok(()));
 
+    let mut watchdog = Watchdog::new(Instant::now());
     let mut stopping_for = Duration::ZERO;
+    let mut lost: Option<&str> = None;
     loop {
         if shared.state().is_terminal() {
+            break;
+        }
+        // D-29: o dispositivo sumiu (erro) ou parou de pedir áudio (watchdog).
+        if shared.device_lost.load(Ordering::Relaxed) {
+            lost = Some("device unavailable");
+            break;
+        }
+        let beats = shared.heartbeat.load(Ordering::Relaxed);
+        if watchdog.check(beats, Instant::now()) {
+            lost = Some("no audio requested by the device");
             break;
         }
         if shared.requested.load(Ordering::Acquire) == Request::Stop as u8 {
@@ -390,8 +422,28 @@ fn audio_thread(audio: RawAudio, shared: Arc<Shared>, ready: SyncSender<Result<(
         thread::sleep(POLL);
     }
 
+    // Solta o stream ANTES de escrever o estado: depois do drop nenhum callback
+    // roda, então ninguém sobrescreve DeviceLost/Stopped com Playing.
     drop(stream);
+    if let Some(reason) = lost {
+        shared.set_state(PlaybackState::DeviceLost);
+        error!("audio device lost ({reason}); playback stopped");
+    } else if !shared.state().is_terminal() {
+        // Stop pedido, mas o callback não chegou a marcar Stopped (D-34).
+        shared.set_state(PlaybackState::Stopped);
+    }
     mark_done(&shared);
+}
+
+/// Espera `done` virar true por no máximo `timeout`; devolve o valor final.
+fn wait_done_timeout(shared: &Shared, timeout: Duration) -> bool {
+    let done = shared.done.lock().unwrap_or_else(|e| e.into_inner());
+    // wait_timeout_while já trata acordar espúrio: só sai com done ou com o tempo esgotado.
+    let (done, _) = shared
+        .done_cv
+        .wait_timeout_while(done, timeout, |d| !*d)
+        .unwrap_or_else(|e| e.into_inner());
+    *done
 }
 
 fn mark_done(shared: &Shared) {
@@ -428,6 +480,8 @@ fn build_stream(audio: RawAudio, shared: &Arc<Shared>) -> Result<cpal::Stream, M
         .build_output_stream(
             config,
             move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                // Sinal de vida para o watchdog (D-29).
+                cb_shared.heartbeat.fetch_add(1, Ordering::Relaxed);
                 engine.process(data);
                 // Telemetria do dispositivo (fecha o D-15): só atomics, sem alocar.
                 cb_shared
@@ -437,10 +491,17 @@ fn build_stream(audio: RawAudio, shared: &Arc<Shared>) -> Result<cpal::Stream, M
                 let latency = ts.playback.duration_since(ts.callback);
                 cb_shared.latency_ms.store(latency.as_secs_f32() * 1000.0);
             },
-            move |err| {
+            move |err: cpal::Error| {
                 // Callback de erro (não é o de áudio): pode imprimir.
                 err_shared.stream_errors.fetch_add(1, Ordering::Relaxed);
-                eprintln!("[ERR] audio stream: {err}");
+                if matches!(
+                    err.kind(),
+                    ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable
+                ) {
+                    // A thread de áudio vê isto e encerra com DeviceLost.
+                    err_shared.device_lost.store(true, Ordering::Relaxed);
+                }
+                error!("audio stream: {err}");
             },
             None,
         )
@@ -481,6 +542,34 @@ mod tests {
             assert!(matches!(validate(&o), Err(MoodError::InvalidOption(_))));
         }
         assert!(validate(&PlayerOptions::default()).is_ok());
+    }
+
+    #[test]
+    fn wait_timeout_expires_then_sees_done() {
+        let shared = Arc::new(Shared::new(44_100, 1.0, 1.0, None, false, false));
+
+        // Ninguém termina: volta false depois de ~timeout.
+        let t = Instant::now();
+        assert!(!wait_done_timeout(&shared, Duration::from_millis(100)));
+        let waited = t.elapsed();
+        assert!(waited >= Duration::from_millis(100) && waited < Duration::from_millis(150));
+
+        // ZERO só consulta.
+        assert!(!wait_done_timeout(&shared, Duration::ZERO));
+
+        // Outra thread termina no meio da espera: volta true logo (SC-003).
+        let other = Arc::clone(&shared);
+        let h = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            mark_done(&other);
+        });
+        let t = Instant::now();
+        assert!(wait_done_timeout(&shared, Duration::from_secs(5)));
+        assert!(t.elapsed() < Duration::from_millis(500));
+        h.join().unwrap();
+
+        // Já terminado: volta true na hora, com qualquer limite.
+        assert!(wait_done_timeout(&shared, Duration::ZERO));
     }
 
     #[test]

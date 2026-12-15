@@ -9,6 +9,7 @@ moodulator/
 ├── Cargo.toml
 ├── src/
 │   ├── lib.rs        # pub mod player; pub mod error; o resto é interno (D-24)
+│   ├── log.rs        # interno: macros warn!/error! -> "MOODULATOR[WARN]: ..." no stderr (D-32)
 │   ├── error.rs      # MoodError (público)
 │   ├── player.rs     # Player, PlayerOptions, Status (público); thread de áudio + cpal
 │   ├── engine.rs     # interno: Shared (atomics) + Engine (lógica do callback, testável)
@@ -46,8 +47,11 @@ A velocidade chega por `stretch::Speed` (f32 em `AtomicU32`, D-11/D-13): outra t
 
 ```text
 quem chama (loop Python)  --atomics-->  Shared  <--atomics--  Engine (callback cpal)
-Player::wait()  <--Condvar--  thread de áudio (dona do stream)
+Player::wait()/wait_timeout()  <--Condvar--  thread de áudio (dona do stream)
+callback --heartbeat (atomic)--> thread de áudio: Watchdog (500 ms; 2 s no início)
 ```
+
+- Dispositivo perdido (003, D-29): heartbeat parado ou erro `DeviceNotAvailable`/`HostUnavailable` → a thread de áudio solta o stream, marca `DeviceLost` (terminal) e libera `wait()`. Contrato das mudanças: `specs/003-enhancing/contracts/rust-api.md`.
 - Do lado Python, a API deve ser simples o bastante para ser chamada de um loop OpenCV (ex.: setar BPM a cada frame).
 
 ## Restrições de tempo real

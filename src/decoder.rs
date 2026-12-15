@@ -87,7 +87,7 @@ pub(crate) fn load_music(path: &str) -> Result<RawAudio, MoodError> {
             }
             Err(Error::IoError(e)) => match e.kind() {
                 UnexpectedEof => {
-                    eprintln!("[WARN] Unexpected eof while reading packets");
+                    warn!("unexpected EOF while reading packets");
                     break;
                 }
                 err_kind => {
