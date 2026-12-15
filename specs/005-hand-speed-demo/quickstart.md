@@ -61,8 +61,22 @@ Esperado (spec):
 ### Ao vivo, Linux nativo (Carlos, Fedora, 2026-12-15)
 
 - Webcam direta (sem usbipd): a demo funcionou ao vivo. A janela só abriu com `QT_QPA_PLATFORM=xcb` (sessão Wayland; o OpenCV do pip não traz o plugin `wayland`) → virou padrão da demo.
+- Duas execuções com `--timing` (926 e 1211 quadros, ~30 e ~40 s; a primeira saiu com Ctrl+C, a segunda pela janela):
+
+  | etapa | p50 | p95 | máx |
+  |---|---|---|---|
+  | read | 8–23 ms | 18–28 ms | 571–574 ms (abertura da câmera, 1º quadro) |
+  | detect (MediaPipe) | 22–33 ms | 35–44 ms | 59–69 ms |
+  | send | 0,1 ms | 0,1 ms | 0,3 ms |
+  | **quadro → comando** | **22–33 ms** | 35–45 ms | 59–69 ms |
+
+  Com ~33 ms estimados da câmera: **55–66 ms ≤ 100 ms (SC-003, TIM-001)**. Mão → som estimado: **123–134 ms** (+68 ms do core, D-27).
+- Velocidades pedidas (a cada 1 s) cobriram a faixa toda: 0,50 com a mão embaixo, 2,00 em cima, valores intermediários no meio; sem mão, voltou a 1,00 (ex.: fim da 1ª execução `0.63 0.66 0.94 0.96 0.99 1.00 1.00`). SC-001 e SC-004 consistentes no registro.
+- Escuta e uso (Carlos): música acompanha a mão, **sem tremor com a mão parada e sem estalos** (SC-001, SC-002, T026); espaço pausa/retoma, `q`/Esc saem na hora; HUD com CAMERA ON, marcador e velocidade (SC-005, T024).
 
 ### Pendente (Carlos)
 
 - Vídeo real com a mão em `demo/videos/` → detecção, SC-001/SC-002/SC-004 no vídeo e SC-007 (duas execuções iguais).
-- Webcam: no WSL o usbipd entrega quadros corrompidos (NAT e mirrored; research). Ao vivo no Linux nativo: teclas e HUD (T024), escuta (T026), 10 min (T027), latência ao vivo (T021), SC-007 com vídeo gravado (T025).
+- T025: SC-007 com um vídeo gravado (duas execuções iguais ±0,02).
+- T027: 10 min contínuos ao vivo (SC-006).
+- No WSL a webcam via usbipd chega corrompida (research): lá, só `--video`.

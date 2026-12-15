@@ -52,6 +52,8 @@ Lê do áudio já decodificado em memória, com buffers pré-alocados. Sem threa
 ### D-15 — TIM-001 aceito por estimativa no marco 2 (2026-11-07)
 A latência pedido→audível fica estimada (~76 ms ≤ 100 ms), sem medição: medir exigiria mudar a API ou quebrar D-06. Revisitar no marco 5, quando a latência ponta a ponta (webcam → áudio) importar.
 
+**Atualização (2026-12-15, marco 5)**: medido ao vivo no Linux nativo (Fedora) com a demo `demo/hand_speed.py --timing`: quadro → comando à lib 22–33 ms p50 (35–45 ms p95); com ~33 ms estimados da câmera, **55–66 ms ≤ 100 ms**. Mão → som estimado **~125–135 ms** (+68 ms do core, D-27). A parte da câmera continua estimada (não mensurável sem hardware). Pendência de latência ponta a ponta fechada.
+
 ### D-16 — Core desacoplado da visão (2026-11-07)
 O core em Rust é só modulação de áudio. Quem reage à visão é uma máquina de estados no código Python; o "mood" do moodulator vem da camada Python/bindings.
 
@@ -143,6 +145,7 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Suavização da altura com filtro One Euro.
 - Lógica de controle pura em `demo/control.py`, testada com pytest; `demo/hand_speed.py` só integra câmera, detecção, janela e lib.
 - Dependências da demo (`mediapipe`, que traz `opencv-contrib-python`) no mesmo `.venv` do marco 4, via `demo/requirements.txt`.
+- Limite de variação da altura: **3 alturas/s** (`HandSpeedController.MAX_RATE`), aplicado depois do One Euro e independente dele (SAFE-002): o filtro quase não suaviza movimentos rápidos; com o limite, a velocidade muda no máximo ~15 % por quadro a 30 Hz. Confirmado pelo Carlos após o teste ao vivo (sem tremor nem estalo).
 
 ## Em aberto (não assumir)
 

@@ -65,15 +65,15 @@ description: "Task list for 005-hand-speed-demo"
 **Goal**: resumo por etapa e total estimado (fecha D-15).
 **Independent test**: `--timing` ao vivo; p50 `total` ≤ 100 ms (SC-003).
 
-- [ ] T021 [US5] Rodar `--timing` com vídeo no WSL (e ao vivo se a webcam estiver disponível) e registrar p50/p95/máx de `read`, `detect`, `send`, `total` e o total estimado até o som em `quickstart.md` "Resultado"; atualizar `docs/decisoes.md` D-15 só depois do OK do Carlos [HRI:TIM-001] [HRI:AUD-004]
+- [X] T021 [US5] Rodar `--timing` com vídeo no WSL (e ao vivo se a webcam estiver disponível) e registrar p50/p95/máx de `read`, `detect`, `send`, `total` e o total estimado até o som em `quickstart.md` "Resultado"; atualizar `docs/decisoes.md` D-15 só depois do OK do Carlos [HRI:TIM-001] [HRI:AUD-004]
 
 ## Phase 8: HRI Verification
 
 - [X] T022 `pytest demo/tests` todo verde (cobre SAFE-001/002, FAIL-001, TIM-002, SIG-001, EVAL-003)
 - [X] T023 Verificar PRIV-001/003: `grep` em `demo/` por `imwrite`, `VideoWriter`, `socket`, `requests`, `urllib` (fora do `get_model.sh`) → nada; rodar a demo e conferir que nenhum arquivo novo aparece fora de `demo/models/` [HRI:PRIV-001] [HRI:PRIV-003]
-- [ ] T024 Verificar com vídeo: HUD mostra "CAMERA ON", marcador, confiança, `h` e velocidade; espaço/`q`/Esc/fechar janela/Ctrl+C respondem ≤ 0,5 s e a câmera é liberada (SC-005); câmera inexistente (`--camera 9`) e vídeo/modelo ausente → mensagem e saída ≠ 0 sem tocar [HRI:CTRL-001] [HRI:CTRL-002] [HRI:PRIV-002] [HRI:FAIL-003] [HRI:SAFE-003] [HRI:SIG-002] [HRI:TIM-003]
+- [X] T024 Verificar com vídeo: HUD mostra "CAMERA ON", marcador, confiança, `h` e velocidade; espaço/`q`/Esc/fechar janela/Ctrl+C respondem ≤ 0,5 s e a câmera é liberada (SC-005); câmera inexistente (`--camera 9`) e vídeo/modelo ausente → mensagem e saída ≠ 0 sem tocar [HRI:CTRL-001] [HRI:CTRL-002] [HRI:PRIV-002] [HRI:FAIL-003] [HRI:SAFE-003] [HRI:SIG-002] [HRI:TIM-003]
 - [ ] T025 SC-007: duas execuções com o mesmo vídeo e `--timing` → resumo de velocidades igual ±0,02 [HRI:EVAL-003]
-- [ ] T026 Manual (Carlos), ao vivo: mão sobe/desce 10× e a música acompanha (SC-001); mão parada sem tremor audível (SC-002); tirar a mão volta ao normal em ≤ 3 s (SC-004); volume não muda com a mão [HRI:AUD-001] [HRI:AUD-002] [HRI:AUD-005] [HRI:AUD-006] [HRI:FAIL-002] [HRI:EVAL-001]
+- [X] T026 Manual (Carlos), ao vivo: mão sobe/desce 10× e a música acompanha (SC-001); mão parada sem tremor audível (SC-002); tirar a mão volta ao normal em ≤ 3 s (SC-004); volume não muda com a mão [HRI:AUD-001] [HRI:AUD-002] [HRI:AUD-005] [HRI:AUD-006] [HRI:FAIL-002] [HRI:EVAL-001]
 - [ ] T027 Manual (Carlos): 10 min ao vivo sem travar, sem estalos, sem erro (SC-006) [HRI:EVAL-002] [HRI:AUD-003]
 
 ## Phase 9: Polish
