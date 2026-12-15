@@ -34,4 +34,13 @@ Parcial, 2026-12-15 (WSL, antes do primeiro push):
 - Sem `musics/` (como no CI): 88 passed, 41 skipped com motivo, 0 falhas. Nenhum teste Rust abre a placa de som.
 - `ci/smoke.py` ok no venv de dev; dica de ALSA coberta por `test_missing_alsa_hint` (import simulado sem a lib).
 - Versão única: `cargo metadata` dá 0.1.0 para os dois crates; YAML dos workflows válido.
-- Pendente: 1 (push), 2 (ensaio rc), 3 (instalação limpa) e 4 (0.1.0) — dependem de push aprovado pelo Carlos.
+
+GitHub, 2026-12-15:
+
+- **1. Checagens (SC-001)**: primeiro push verde sem cache, Rust 2m17s e Python 1m38s (com cache: ~1m40s / ~40s). Ensaios: formatação → `cargo fmt`; variável sem uso → `clippy (core)`; `assert False` → `build + pytest`; o PR #1 mostra o resultado. Ajuste: push só no `main` (branch com PR rodava duas vezes).
+- **2. Ensaio de lançamento (SC-002, SC-003)**:
+  - 1ª tentativa de `v0.1.0-rc.1` falhou no `build` (`--compatibility` repetido no `release.yml`): **nenhuma Release** publicada; corrigido, tag apagada e recriada (fluxo do `docs/lancamento.md`).
+  - 2ª tentativa: tag → Release de pré-lançamento em **~5 min**, com `moodulator-0.1.0rc1-cp310-abi3-manylinux_2_28_x86_64.whl` (1,5 MB) e `..._aarch64.whl` (1,4 MB). `verify` ok nas duas arquiteturas: Python 3.10 e 3.13 limpos, smoke completo (inclusive a máquina de estados no aarch64), `DeviceError` sem placa de som, e a dica quando falta a ALSA.
+  - Tag `v0.1.1-rc.1` com versão `0.1.0-rc.1`: `version` falha com "a tag ... não bate", resto pulado, nenhuma Release.
+  - Rerun do job `release` com a Release já existente: "a release with the same tag name already exists", nada sobrescrito.
+- Pendente: 3 (instalação limpa com som, Carlos) e 4 (lançar 0.1.0).

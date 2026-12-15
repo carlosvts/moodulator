@@ -69,8 +69,8 @@ description: "Task list for 011-release-infra"
 **Goal**: tag → Release com wheels verificadas, ou nada.
 **Independent test**: ensaio `v0.1.0-rc.1` no branch de teste.
 
-- [ ] T009 [US2] Versão `0.1.0-rc.1` no workspace (commit no branch). Tag `v0.1.0-rc.1` e push (aprovação do Carlos) → Release de pré-lançamento com 2 wheels (`0.1.0rc1`), em ≤ 40 min; anotar a duração (SC-002) [HRI:SAFE-001] [HRI:TIM-001] [HRI:EVAL-001]
-- [ ] T010 [US2] Ensaios negativos (SC-003):
+- [X] T009 [US2] Versão `0.1.0-rc.1` no workspace (commit no branch). Tag `v0.1.0-rc.1` e push (aprovação do Carlos) → Release de pré-lançamento com 2 wheels (`0.1.0rc1`), em ≤ 40 min; anotar a duração (SC-002) [HRI:SAFE-001] [HRI:TIM-001] [HRI:EVAL-001]
+- [X] T010 [US2] Ensaios negativos (SC-003):
   - (a) tag `v0.1.1-rc.1` com a versão em `0.1.0-rc.1` → `version` falha, sem Release;
   - (b) apagar só a tag `v0.1.0-rc.1` (a Release fica) e repetir → `release` falha, sem sobrescrever.
 
@@ -100,7 +100,7 @@ description: "Task list for 011-release-infra"
 
 ## Phase 7: Verificação HRI
 
-- [ ] T017 Conferir PRIV-002: `git ls-files` sem mídia, música, vídeo ou modelo; artefatos do Actions só com wheels; nenhum segredo nos logs [HRI:PRIV-002] [HRI:PRIV-003]
+- [X] T017 Conferir PRIV-002: `git ls-files` sem mídia, música, vídeo ou modelo; artefatos do Actions só com wheels; nenhum segredo nos logs [HRI:PRIV-002] [HRI:PRIV-003]
 - [ ] T018 Medir SC-005: somar os minutos do branch de teste e do ensaio de lançamento e projetar o mês típico (60 pushes + 2 lançamentos) contra a cota da conta (`gh api` de billing, se disponível, ou a página) [HRI:TIM-001]
 - [ ] T019 Lançar `v0.1.0` (aprovação do Carlos para merge/push no `main` e para a tag), com o Carlos seguindo só o `docs/lancamento.md` (SC-006) [HRI:EVAL-002] [HRI:EVAL-003] [HRI:CTRL-001]
 - [ ] T020 Conferir CTRL-002 e AUD-005/006 (não se aplicam: nada muda no mapeamento nem no que se ouve); fechar EVAL-003 com a tabela SC-001..SC-006 em `quickstart.md` ("Resultado") [HRI:CTRL-002] [HRI:AUD-005] [HRI:AUD-006] [HRI:EVAL-003]
