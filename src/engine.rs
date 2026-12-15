@@ -4,8 +4,9 @@
 //!
 //! - `Shared`: atomics entre quem chama (Player), a thread de áudio e o callback.
 //! - `Engine`: vive dentro do callback; lê pedidos, roda o WSOLA, aplica
-//!   volume/fades e publica a telemetria. Não aloca, não trava, não imprime.
+//!   o filtro de timbre (006), volume/fades e publica a telemetria. Não aloca, não trava, não imprime.
 
+use crate::filter::{RESONANCE_MIN, Ramp, ToneFilter};
 use crate::player::PlaybackState;
 use crate::stretch::{Speed, Wsola};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
@@ -141,6 +142,10 @@ pub(crate) struct Shared {
     pub(crate) requested: AtomicU8,
     pub(crate) speed: Speed,
     pub(crate) volume_target: AtomicF32,
+    /// Timbre pedido, -1..1 (006).
+    pub(crate) tone_target: AtomicF32,
+    /// Ressonância (Q) pedida.
+    pub(crate) resonance_target: AtomicF32,
     pub(crate) looping: AtomicBool,
     /// Segundos; NaN = nenhum seek pendente.
     pub(crate) seek_request: AtomicF64,
@@ -150,6 +155,7 @@ pub(crate) struct Shared {
     pub(crate) position: AtomicF64,
     pub(crate) speed_now: AtomicF32,
     pub(crate) volume_now: AtomicF32,
+    pub(crate) tone_now: AtomicF32,
     pub(crate) buffer_frames: AtomicU32,
     /// ms; NaN = desconhecido.
     pub(crate) latency_ms: AtomicF32,
@@ -165,6 +171,8 @@ pub(crate) struct Shared {
     pub(crate) speed_limit: LimitTracker,
     pub(crate) volume_limit: LimitTracker,
     pub(crate) seek_limit: LimitTracker,
+    pub(crate) tone_limit: LimitTracker,
+    pub(crate) resonance_limit: LimitTracker,
     pub(crate) terminal_warned: AtomicBool,
 
     // Fim da reprodução (thread de áudio -> wait()). O callback nunca usa.
@@ -191,12 +199,15 @@ impl Shared {
             requested: AtomicU8::new(Request::Pause as u8),
             speed: Speed::new(1.0),
             volume_target: AtomicF32::new(volume),
+            tone_target: AtomicF32::new(0.0),
+            resonance_target: AtomicF32::new(RESONANCE_MIN),
             looping: AtomicBool::new(looping),
             seek_request: AtomicF64::new(f64::NAN),
             state: AtomicU8::new(PlaybackState::Paused.to_u8()),
             position: AtomicF64::new(0.0),
             speed_now: AtomicF32::new(1.0),
             volume_now: AtomicF32::new(volume),
+            tone_now: AtomicF32::new(0.0),
             buffer_frames: AtomicU32::new(0),
             latency_ms: AtomicF32::new(f32::NAN),
             stream_errors: AtomicU64::new(0),
@@ -205,6 +216,8 @@ impl Shared {
             speed_limit: LimitTracker::new(),
             volume_limit: LimitTracker::new(),
             seek_limit: LimitTracker::new(),
+            tone_limit: LimitTracker::new(),
+            resonance_limit: LimitTracker::new(),
             terminal_warned: AtomicBool::new(false),
             done: Mutex::new(false),
             done_cv: Condvar::new(),
@@ -225,45 +238,6 @@ impl Shared {
     }
 }
 
-/// Rampa linear: anda do valor atual até o alvo em `len` passos.
-struct Ramp {
-    current: f32,
-    target: f32,
-    step: f32,
-    len: f32,
-}
-
-impl Ramp {
-    fn new(value: f32, len: f32) -> Self {
-        Self {
-            current: value,
-            target: value,
-            step: 0.0,
-            len: len.max(1.0),
-        }
-    }
-
-    fn set_target(&mut self, target: f32) {
-        if target != self.target {
-            // Alvo novo, mesmo no meio da rampa: parte do valor atual.
-            self.target = target;
-            self.step = (target - self.current) / self.len;
-        }
-    }
-
-    fn tick(&mut self) -> f32 {
-        if self.current != self.target {
-            self.current += self.step;
-            let passed = (self.step > 0.0 && self.current >= self.target)
-                || (self.step < 0.0 && self.current <= self.target);
-            if passed || self.step == 0.0 {
-                self.current = self.target;
-            }
-        }
-        self.current
-    }
-}
-
 pub(crate) struct Engine {
     shared: Arc<Shared>,
     wsola: Wsola,
@@ -273,6 +247,8 @@ pub(crate) struct Engine {
     fade: f32,
     fade_step: f32,
     volume: Ramp,
+    /// Filtro de timbre, depois do WSOLA e antes do volume (FR-008).
+    tone: ToneFilter,
     /// Seek esperando o fade-out terminar (em frames).
     pending_seek: Option<usize>,
 }
@@ -281,6 +257,12 @@ impl Engine {
     pub(crate) fn new(shared: Arc<Shared>, wsola: Wsola, channels: usize) -> Self {
         let rate = shared.sample_rate as f32;
         let volume = Ramp::new(shared.volume_target.load(), VOLUME_RAMP_SECONDS * rate);
+        let tone = ToneFilter::new(
+            shared.sample_rate,
+            channels.max(1),
+            shared.tone_target.load(),
+            shared.resonance_target.load(),
+        );
         Self {
             shared,
             wsola,
@@ -289,6 +271,7 @@ impl Engine {
             fade: 0.0,
             fade_step: 1.0 / (FADE_SECONDS * rate).max(1.0),
             volume,
+            tone,
             pending_seek: None,
         }
     }
@@ -316,6 +299,11 @@ impl Engine {
             .load()
             .clamp(0.0, self.shared.max_volume);
         self.volume.set_target(target);
+        // O filtro limita tone/Q de novo por conta própria (SAFE-002).
+        self.tone.set_targets(
+            self.shared.tone_target.load(),
+            self.shared.resonance_target.load(),
+        );
 
         // 2. Gera frame a frame.
         let mut written = 0;
@@ -334,6 +322,8 @@ impl Engine {
                 // Já está mudo: aplica o que estava esperando o fade-out.
                 if let Some(f) = self.pending_seek.take() {
                     self.wsola.seek(f);
+                    // Som mudo: zera o filtro para não carregar o estado de outro trecho.
+                    self.tone.reset_state();
                 }
                 match request {
                     Request::Stop => self.state = PlaybackState::Stopped,
@@ -351,7 +341,11 @@ impl Engine {
             self.state = PlaybackState::Playing;
             let gain = self.fade * self.volume.tick();
             for s in frame.iter_mut() {
-                *s = (self.wsola.next_sample() * gain).clamp(-1.0, 1.0);
+                *s = self.wsola.next_sample();
+            }
+            self.tone.process_frame(frame);
+            for s in frame.iter_mut() {
+                *s = (*s * gain).clamp(-1.0, 1.0);
             }
             if self.wsola.is_finished() {
                 if self.shared.rewind_on_end {
@@ -371,6 +365,7 @@ impl Engine {
     /// Fim com `rewind_on_end` (D-30): volta para 0 s e fica pausado até um novo `play()`.
     fn rewind(&mut self) {
         self.wsola.seek(0);
+        self.tone.reset_state();
         self.pending_seek = None;
         // O fim natural do WSOLA já é silêncio; fade 0 faz o próximo play entrar com fade-in.
         self.fade = 0.0;
@@ -393,6 +388,7 @@ impl Engine {
             .store((self.wsola.position_frames() / rate).min(s.duration));
         s.speed_now.store(self.wsola.current_speed());
         s.volume_now.store(self.volume.current);
+        s.tone_now.store(self.tone.current_tone());
         s.state.store(self.state.to_u8(), Ordering::Release);
     }
 }
@@ -712,5 +708,125 @@ mod tests {
         );
         run(&mut e, 2);
         assert_eq!(shared.state(), PlaybackState::Stopped);
+    }
+
+    fn sine_input(freq: f32, seconds: f32) -> Vec<f32> {
+        (0..(seconds * RATE as f32) as usize)
+            .map(|i| 0.5 * (2.0 * std::f32::consts::PI * freq * i as f32 / RATE as f32).sin())
+            .collect()
+    }
+
+    #[test]
+    fn tone_zero_matches_original_path() {
+        // SC-001: tone 0 não muda nenhuma amostra. A tem tone 0 o tempo todo;
+        // B vai a -1 e volta a 0. Depois que B volta, as saídas são idênticas.
+        let input = sine_input(300.0, 4.0);
+        let (mut a, sa) = engine(input.clone(), 1.0);
+        let (mut b, sb) = engine(input, 1.0);
+        sa.request(Request::Play);
+        sb.request(Request::Play);
+        sb.tone_target.store(-1.0);
+        run(&mut a, 40);
+        let during = run(&mut b, 40);
+        sb.tone_target.store(0.0);
+        run(&mut a, 40);
+        run(&mut b, 40); // ~460 ms: rampa de volta terminada
+        assert_eq!(sb.tone_now.load(), 0.0);
+        let (oa, ob) = (run(&mut a, 100), run(&mut b, 100));
+        assert_eq!(oa, ob);
+        assert_ne!(peak(&during), 0.0);
+    }
+
+    #[test]
+    fn tone_targets_out_of_range_are_limited_by_engine() {
+        // SAFE-002 / AUD-001: alvo absurdo gravado direto (sem o Player): saída finita e no teto.
+        let (mut e, shared) = engine(sine_input(300.0, 3.0), 0.8);
+        shared.request(Request::Play);
+        shared.tone_target.store(-50.0);
+        shared.resonance_target.store(1e9);
+        let out = run(&mut e, 200);
+        assert!(out.iter().all(|s| s.is_finite()));
+        assert!(peak(&out) <= 0.5 * 0.8 + 1e-3, "pico {}", peak(&out));
+        assert_eq!(shared.tone_now.load(), -1.0);
+        shared.tone_target.store(f32::NAN);
+        run(&mut e, 5);
+        assert_eq!(shared.tone_now.load(), -1.0, "NaN ignorado");
+    }
+
+    #[test]
+    fn tone_status_ramps() {
+        // US3 / TIM-002: tone_now a caminho em ~100 ms, igual ao alvo depois de 200 ms.
+        let (mut e, shared) = engine(sine_input(300.0, 3.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 5);
+        shared.tone_target.store(-0.8);
+        run(&mut e, 9); // ~104 ms
+        let mid = shared.tone_now.load();
+        assert!(mid < -0.2 && mid > -0.6, "meio {mid}");
+        run(&mut e, 12); // > 200 ms
+        assert_eq!(shared.tone_now.load(), -0.8);
+    }
+
+    #[test]
+    fn seek_with_tone_has_no_jumps() {
+        // AUD-002: seek e pausa com filtro ativo continuam sem degrau.
+        let (mut e, shared) = engine(dc(10.0), 1.0);
+        shared.tone_target.store(-1.0);
+        shared.resonance_target.store(4.0);
+        shared.request(Request::Play);
+        run(&mut e, 100);
+        shared.seek_request.store(5.0);
+        let mut out = run(&mut e, 10);
+        shared.request(Request::Pause);
+        out.extend(run(&mut e, 5));
+        shared.request(Request::Play);
+        out.extend(run(&mut e, 10));
+        let fade_step = 0.5 / (FADE_SECONDS * RATE as f32);
+        assert!(
+            max_jump(&out) <= fade_step * 1.5,
+            "salto {}",
+            max_jump(&out)
+        );
+    }
+
+    /// SC-006: custo do filtro. Rodar à mão em release:
+    /// `cargo test --release -- --ignored filter_cpu --nocapture`
+    #[test]
+    #[ignore]
+    fn filter_cpu() {
+        const R: u32 = 48_000;
+        let samples: Vec<f32> = (0..R as usize * 60 * 2)
+            .map(|i| 0.5 * ((i / 2) as f32 * 0.0577).sin())
+            .collect();
+        let measure = |tone: f32| {
+            let mut times = Vec::new();
+            for _ in 0..5 {
+                let shared = Arc::new(Shared::new(R, 60.0, 1.0, None, true, false));
+                shared.tone_target.store(tone);
+                shared.resonance_target.store(2.0);
+                let audio = RawAudio {
+                    samples: samples.clone(),
+                    sample_rate: R,
+                    channel_count: 2,
+                };
+                let wsola = Wsola::new(audio, shared.speed.clone());
+                let mut e = Engine::new(Arc::clone(&shared), wsola, 2);
+                shared.request(Request::Play);
+                let mut buf = [0.0f32; 1024]; // 512 frames estéreo
+                let t = Instant::now();
+                for _ in 0..2_000 {
+                    e.process(&mut buf);
+                }
+                times.push(t.elapsed().as_secs_f64());
+                std::hint::black_box(&buf);
+            }
+            times.sort_by(f64::total_cmp);
+            times[2]
+        };
+        let base = measure(0.0);
+        let with = measure(-0.7);
+        let extra = (with / base - 1.0) * 100.0;
+        println!("callback sem filtro {base:.4} s, com filtro {with:.4} s: +{extra:.1} %");
+        assert!(extra <= 10.0, "filtro custa +{extra:.1} %");
     }
 }

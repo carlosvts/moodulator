@@ -1,4 +1,6 @@
-"""Demo do marco 5: a altura da mão controla a velocidade da música.
+"""Demo do marco 5: a altura da mão controla a velocidade da música; com a
+spec 006, a posição horizontal controla o timbre (esquerda abafado, direita
+brilhante; --no-tone desliga).
 
     python demo/hand_speed.py --music musics/i-wish-you-love.mp3            # webcam 0
     python demo/hand_speed.py --music ... --video demo/videos/mao.mp4      # vídeo
@@ -28,12 +30,19 @@ import mediapipe as mp  # noqa: E402
 from mediapipe.tasks.python import BaseOptions, vision  # noqa: E402
 
 import moodulator  # noqa: E402
-from control import HandSpeedController, palm_center, palm_height  # noqa: E402
+from control import (  # noqa: E402
+    HandSpeedController,
+    HandToneController,
+    palm_center,
+    palm_height,
+    palm_x,
+)
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE / "models" / "hand_landmarker.task"
 WINDOW = "moodulator - hand speed"
 MAX_VOLUME = 0.8  # AUD-001: teto conservador; a visão nunca mexe no volume
+RESONANCE = 1.0  # AUD-006 (006): realce moderado e fixo na demo
 
 # Estimativas usadas no resumo de latência (não mensuráveis aqui).
 CAMERA_DELAY_MS = 33.0  # ~1 quadro de exposição + driver
@@ -52,6 +61,9 @@ def parse_args(argv=None):
     src.add_argument("--video", help="arquivo de vídeo no lugar da câmera")
     p.add_argument("--loop-video", action="store_true", help="recomeça o vídeo no fim")
     p.add_argument("--timing", action="store_true", help="mede as etapas e mostra resumo")
+    p.add_argument(
+        "--no-tone", action="store_true", help="desliga o eixo horizontal (timbre fica no original)"
+    )
     return p.parse_args(argv)
 
 
@@ -96,6 +108,7 @@ class Timing:
     def __init__(self):
         self.ms = {s: [] for s in self.STAGES}
         self.speeds: list[tuple[float, float]] = []  # (t, velocidade)
+        self.tones: list[tuple[float, float]] = []  # (t, timbre)
 
     def add(self, stage: str, seconds: float) -> None:
         self.ms[stage].append(seconds * 1000.0)
@@ -124,9 +137,17 @@ class Timing:
                 marks.append(f"{sp:.2f}")
                 nxt += 1.0
         print("   velocidade a cada 1 s:", " ".join(marks))
+        marks, nxt = [], 0.0
+        for t, tone in self.tones:
+            if t >= nxt:
+                marks.append(f"{tone:+.2f}")
+                nxt += 1.0
+        print("   timbre a cada 1 s:    ", " ".join(marks))
 
 
-def draw_hud(frame, *, mirror, source_label, center, confidence, ctl, speed, status, notice):
+def draw_hud(
+    frame, *, mirror, source_label, center, confidence, ctl, speed, tone, tone_on, status, notice
+):
     h_img, w_img = frame.shape[:2]
     green, red, white, yellow = (80, 200, 80), (40, 40, 230), (255, 255, 255), (0, 210, 255)
 
@@ -146,17 +167,26 @@ def draw_hud(frame, *, mirror, source_label, center, confidence, ctl, speed, sta
     level = int(bottom - ctl.height * (bottom - top))
     cv2.rectangle(frame, (bx - 7, level), (bx + 7, bottom - 1), green, -1)
 
+    # Barra de timbre embaixo: -1 (esquerda, abafado) .. +1 (direita, brilhante).
+    left, right, by = 30, w_img - 60, h_img - 18
+    mid = (left + right) // 2
+    cv2.rectangle(frame, (left, by - 6), (right, by + 6), white, 1)
+    cv2.line(frame, (mid, by - 9), (mid, by + 9), white, 1)
+    tx = int(mid + tone * (right - mid))
+    cv2.rectangle(frame, (min(mid, tx), by - 5), (max(mid, tx), by + 5), yellow, -1)
+
     lines = [
         f"hand: {'yes' if ctl.hand_visible else 'NO HAND'}"
         + (f"  conf {confidence:.2f}" if confidence is not None else ""),
         f"height {ctl.height:.2f}",
         f"speed {speed:.2f} (now {status.speed:.2f})",
+        (f"tone {tone:+.2f} (now {status.tone:+.2f})" if tone_on else "tone off (--no-tone)"),
         f"player {repr(status.state).split('.')[-1]}",
         "space: pause/play   q/esc: quit",
     ]
     if notice:
         lines.insert(0, notice)
-    cv2.rectangle(frame, (8, 8), (360, 18 + 26 * len(lines)), (0, 0, 0), -1)
+    cv2.rectangle(frame, (8, 8), (380, 18 + 26 * len(lines)), (0, 0, 0), -1)
     for i, text in enumerate(lines):
         color = yellow if (notice and i == 0) or text.startswith("hand: NO") else white
         cv2.putText(frame, text, (16, 32 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 1)
@@ -184,7 +214,8 @@ def run(args) -> int:
 
     try:
         player = moodulator.Player.open_with(
-            args.music, moodulator.PlayerOptions(max_volume=MAX_VOLUME, looping=True)
+            args.music,
+            moodulator.PlayerOptions(max_volume=MAX_VOLUME, looping=True, resonance=RESONANCE),
         )
     except moodulator.MoodulatorError as e:
         cap.release()
@@ -194,6 +225,8 @@ def run(args) -> int:
 
     timing = Timing() if args.timing else None
     ctl = HandSpeedController()
+    tone_ctl = HandToneController()
+    tone_on = not args.no_tone
     is_video = args.video is not None
     mirror = not is_video  # câmera espelhada só na exibição (como um espelho)
     source_label = "VIDEO" if is_video else "CAMERA ON"
@@ -205,6 +238,7 @@ def run(args) -> int:
     camera_failed = False
     device_lost = False
     speed = 1.0
+    tone = 0.0
 
     player.play()
     log("rodando; espaço pausa/retoma, q ou Esc sai")
@@ -227,9 +261,12 @@ def run(args) -> int:
                 if not camera_failed:
                     log("câmera parou de entregar quadros; voltando ao normal")
                     camera_failed = True
-                speed = ctl.update(time.monotonic() - wall0, None)
+                now = time.monotonic() - wall0
+                speed = ctl.update(now, None)
+                tone = tone_ctl.update(now, None) if tone_on else 0.0
                 if not device_lost:
                     player.set_speed(speed)
+                    player.set_tone(tone)
                 time.sleep(0.03)
                 if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                     break
@@ -262,15 +299,18 @@ def run(args) -> int:
             )
             d1 = time.perf_counter()
 
-            h = center = confidence = None
+            h = x = center = confidence = None
             if result.hand_landmarks:
                 hand = result.hand_landmarks[0]
                 h = palm_height(hand)
+                # Câmera: como a pessoa vê na janela espelhada (esquerda dela = esquerda).
+                x = palm_x(hand, mirrored=mirror)
                 center = palm_center(hand)
                 if result.handedness and result.handedness[0]:
                     confidence = result.handedness[0][0].score
 
             speed = ctl.update(t, h)
+            tone = tone_ctl.update(t, x) if tone_on else 0.0
             status = player.status()
             if status.state == moodulator.PlaybackState.DeviceLost:
                 if not device_lost:
@@ -278,6 +318,7 @@ def run(args) -> int:
                 device_lost = True
             if not device_lost:
                 player.set_speed(speed)
+                player.set_tone(tone)
             s1 = time.perf_counter()
 
             if timing:
@@ -286,6 +327,7 @@ def run(args) -> int:
                 timing.add("send", s1 - d1)
                 timing.add("total", s1 - f0)
                 timing.speeds.append((t, speed))
+                timing.tones.append((t, tone))
 
             view = cv2.flip(frame, 1) if mirror else frame
             notice = "DEVICE LOST" if device_lost else None
@@ -297,6 +339,8 @@ def run(args) -> int:
                 confidence=confidence,
                 ctl=ctl,
                 speed=speed,
+                tone=tone,
+                tone_on=tone_on,
                 status=status,
                 notice=notice,
             )

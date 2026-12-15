@@ -14,6 +14,7 @@ moodulator/
 │   ├── player.rs     # Player, PlayerOptions, Status (público); thread de áudio + cpal
 │   ├── engine.rs     # interno: Shared (atomics) + Engine (lógica do callback, testável)
 │   ├── stretch.rs    # interno: WSOLA (time-stretch, seek, loop) + Speed
+│   ├── filter.rs     # interno: filtro de timbre (SVF TPT, 006/D-43): WSOLA → filtro → volume
 │   └── decoder.rs    # interno: symphonia, arquivo -> samples
 ├── examples/         # demos; o main só chama a lib
 ├── moodulator-py/    # binding Python (marco 4, D-35): crate próprio no mesmo workspace

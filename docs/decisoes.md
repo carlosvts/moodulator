@@ -154,6 +154,15 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - `musics/` sai do git (`git rm --cached`; a música tem direitos autorais); cada um usa o próprio arquivo de áudio. O histórico antigo não é reescrito.
 - README da raiz em **inglês**; os docs continuam em português.
 
+### D-43 — Escopo do filtro de timbre (2026-12-15)
+- Primeira feature pós-marco 6 (ver `escopo_mvp.md`).
+- Controle: um eixo **tone** em -1..+1 (0 = original; negativo = passa-baixa, mais abafado; positivo = passa-alta, mais brilhante).
+- Ressonância **ajustável com teto Q 4** (expressivo: o moodulator é um modulador, não só musical), sem nunca passar do teto de volume.
+- Orçamento de CPU do filtro: **≤ +10 %** sobre o callback sem filtro.
+- Plano (`specs/006-tone-filter/research.md`): filtro **SVF TPT** escrito à mão (`src/filter.rs`, sem crate); **compensação de ganho pelo pico do Q** (som fora do pico abaixa até ~12 dB com Q 4); API **`set_tone`/`set_resonance`** + campos em `PlayerOptions`/`Status`; NaN/inf **ignorados com aviso**, como os demais controles.
+- Filtro **depois do time-stretch** (decodificador → WSOLA → filtro → volume → saída).
+- A demo da mão ganha o eixo horizontal → timbre (altura continua sendo velocidade).
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

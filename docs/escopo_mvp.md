@@ -14,6 +14,19 @@
 - Recursos extras de mixagem (múltiplas faixas, efeitos adicionais etc.).
 - Qualquer coisa que não seja necessária para a demo do marco 5.
 
+## Pós-marco 6 (ideias registradas em 2026-12-15)
+
+Escolhida primeiro: **filtro de timbre** (`specs/006-...`). As demais ficam aqui até o Carlos escolher:
+
+- Detecção automática de BPM (para `set_bpm` sem informar o BPM original).
+- Pitch shift (mudar o tom sem mudar a velocidade).
+- Múltiplas faixas / stems, crossfade entre músicas.
+- Helper de máquina de estados em Python (D-16): estados → parâmetros, com transições suaves e histerese.
+- Nó ROS 2 expondo o player (tópicos/serviços).
+- Novas demos: presença/distância, gesto → timbre, expressão → BPM (esta infere emoção: princípio III).
+- CI (GitHub Actions) + wheel manylinux + PyPI (D-38; exige licença).
+- Windows/macOS (D-33).
+
 ## Fora do projeto
 
 - Mudanças no lain-audio (projeto separado, em C).

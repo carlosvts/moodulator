@@ -22,6 +22,11 @@ STATUS_FIELDS = {
     "speed_clamps": int,
     "volume_clamps": int,
     "seek_clamps": int,
+    "tone_target": float,
+    "tone": float,
+    "resonance": float,
+    "tone_clamps": int,
+    "resonance_clamps": int,
 }
 
 

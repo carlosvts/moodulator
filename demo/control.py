@@ -1,4 +1,5 @@
-"""Lógica de controle da demo: altura da mão -> velocidade da música.
+"""Lógica de controle da demo: altura da mão -> velocidade da música;
+posição horizontal -> timbre (spec 006).
 
 Tudo aqui é puro (sem câmera, sem áudio, sem relógio próprio): recebe números
 e devolve números. Por isso dá para testar com pytest e repetir o mesmo
@@ -89,63 +90,125 @@ class OneEuroFilter:
         return self._x
 
 
-class HandSpeedController:
-    """Leitura da mão (ou None) + instante -> velocidade a pedir.
+class SmoothedAxis:
+    """Um eixo da mão (0..1, ou None sem mão) suavizado e seguro.
 
-    Estados (data-model.md): Seguindo -> (sem mão) Segurando por HOLD_S ->
-    Voltando para o meio em RETURN_S -> Neutro. Quando a mão volta, o filtro
-    recomeça da altura atual, sem salto.
+    Estados (data-model.md do 005): Seguindo -> (sem mão) Segurando por HOLD_S ->
+    Voltando para `neutral` em RETURN_S -> Neutro. Quando a mão volta, o filtro
+    recomeça do valor atual, sem salto. Serve para a altura (velocidade) e para
+    a posição horizontal (timbre).
     """
 
     HOLD_S = 0.5
     RETURN_S = 2.0
-    NEUTRAL = 0.5
-    # Limite de variação da altura (SAFE-002), independente do filtro: o One
-    # Euro quase não suaviza movimentos rápidos; aqui a altura anda no máximo
-    # MAX_RATE por segundo (quadro inteiro em ~0,33 s; a 30 Hz, ~15 % de
-    # velocidade por quadro). A rampa do core suaviza por cima.
+    # Limite de variação (SAFE-002), independente do filtro: o One Euro quase
+    # não suaviza movimentos rápidos; aqui o valor anda no máximo MAX_RATE por
+    # segundo (o quadro inteiro em ~0,33 s). A rampa do core suaviza por cima.
     MAX_RATE = 3.0
 
-    def __init__(self, filt: OneEuroFilter | None = None):
+    def __init__(self, neutral: float = 0.5, filt: OneEuroFilter | None = None):
+        self.neutral = neutral
         self._filter = filt or OneEuroFilter()
-        self._h = self.NEUTRAL
-        self._h_lost = self.NEUTRAL  # altura quando a mão sumiu
+        self._v = neutral
+        self._v_lost = neutral  # valor quando a mão sumiu
         self._visible = False
         self._last_seen: float | None = None
         self._last_t: float | None = None
 
     @property
-    def height(self) -> float:
-        return self._h
+    def value(self) -> float:
+        return self._v
 
     @property
-    def hand_visible(self) -> bool:
+    def visible(self) -> bool:
         return self._visible
 
-    def update(self, t: float, h: float | None) -> float:
-        if h is not None and not math.isnan(h):
+    def update(self, t: float, v: float | None) -> float:
+        if v is not None and not math.isnan(v):
             if not self._visible:
                 # (Re)começa do ponto atual: nunca salta para a nova leitura.
                 start_t = self._last_t if self._last_t is not None else t
-                self._filter.reset(self._h, start_t)
-            target = _clip01(self._filter(t, _clip01(h)))
-            self._h = self._limit_rate(t, target)
+                self._filter.reset(self._v, start_t)
+            target = _clip01(self._filter(t, _clip01(v)))
+            self._v = self._limit_rate(t, target)
             self._visible = True
             self._last_seen = t
         else:
             if self._visible:
-                self._h_lost = self._h
+                self._v_lost = self._v
             self._visible = False
             if self._last_seen is not None:
                 elapsed = t - self._last_seen
                 if elapsed > self.HOLD_S:
                     k = min(1.0, (elapsed - self.HOLD_S) / self.RETURN_S)
-                    self._h = self._h_lost + (self.NEUTRAL - self._h_lost) * k
+                    self._v = self._v_lost + (self.neutral - self._v_lost) * k
         self._last_t = t
-        return height_to_speed(self._h)
+        return self._v
 
     def _limit_rate(self, t: float, target: float) -> float:
         if self._last_t is None:
-            return self._h
+            return self._v
         max_step = self.MAX_RATE * max(0.0, t - self._last_t)
-        return self._h + min(max_step, max(-max_step, target - self._h))
+        return self._v + min(max_step, max(-max_step, target - self._v))
+
+
+class HandSpeedController:
+    """Altura da mão (ou None) + instante -> velocidade a pedir (005)."""
+
+    HOLD_S = SmoothedAxis.HOLD_S
+    RETURN_S = SmoothedAxis.RETURN_S
+    NEUTRAL = 0.5
+    MAX_RATE = SmoothedAxis.MAX_RATE
+
+    def __init__(self, filt: OneEuroFilter | None = None):
+        self._axis = SmoothedAxis(self.NEUTRAL, filt)
+
+    @property
+    def height(self) -> float:
+        return self._axis.value
+
+    @property
+    def hand_visible(self) -> bool:
+        return self._axis.visible
+
+    def update(self, t: float, h: float | None) -> float:
+        return height_to_speed(self._axis.update(t, h))
+
+
+# --- Timbre (spec 006) -------------------------------------------------------
+
+
+def palm_x(landmarks, mirrored: bool) -> float:
+    """Posição horizontal da palma, 0 = esquerda, 1 = direita, como a pessoa vê.
+
+    Câmera: a janela mostra a imagem espelhada, então usa 1 - x.
+    """
+    x, _ = palm_center(landmarks)
+    return 1.0 - x if mirrored else x
+
+
+def x_to_tone(x: float) -> float:
+    """0,15 -> -1 (abafado); 0,5 -> 0 (original); 0,85 -> +1 (brilhante)."""
+    if math.isnan(x):
+        return 0.0
+    return 2.0 * _clip01((x - MARGIN) / (1.0 - 2 * MARGIN)) - 1.0
+
+
+class HandToneController:
+    """Posição horizontal (0..1, ou None) + instante -> timbre a pedir (-1..1).
+
+    Mesma suavização, limite de variação e volta ao neutro da altura: sem mão,
+    timbre e velocidade voltam juntos ao normal (TIM-003).
+    """
+
+    NEUTRAL = 0.5
+
+    def __init__(self, filt: OneEuroFilter | None = None):
+        self._axis = SmoothedAxis(self.NEUTRAL, filt)
+
+    @property
+    def x(self) -> float:
+        return self._axis.value
+
+    def update(self, t: float, x: float | None) -> float:
+        return x_to_tone(self._axis.update(t, x))

@@ -126,12 +126,15 @@ impl PlaybackState {
 // ---------------------------------------------------------------------------
 
 /// Opções de criação do player. Omitidas → padrão do core
-/// (max_volume=1.0, bpm=None, looping=False, rewind_on_end=False).
+/// (max_volume=1.0, bpm=None, looping=False, rewind_on_end=False, tone=0.0,
+/// resonance=0.7071).
 ///
 /// - max_volume: teto de volume, 0.0..=4.0 (1.0 = nível do arquivo).
 /// - bpm: BPM original da música, se conhecido; habilita set_bpm.
 /// - looping: repetir ao chegar no fim.
 /// - rewind_on_end: ao chegar no fim sem loop, volta para Paused em 0 s.
+/// - tone: timbre inicial, -1.0..=1.0 (0 = original; < 0 abafado; > 0 brilhante).
+/// - resonance: ressonância inicial (Q), 0.707..=4.0.
 #[pyclass(get_all, set_all, name = "PlayerOptions", module = "moodulator")]
 #[derive(Clone)]
 struct PlayerOptions {
@@ -139,18 +142,22 @@ struct PlayerOptions {
     bpm: Option<f32>,
     looping: bool,
     rewind_on_end: bool,
+    tone: f32,
+    resonance: f32,
 }
 
 #[pymethods]
 impl PlayerOptions {
     // Os padrões vêm de `core::PlayerOptions::default()`, para não duplicar valores.
     #[new]
-    #[pyo3(signature = (*, max_volume=None, bpm=None, looping=None, rewind_on_end=None))]
+    #[pyo3(signature = (*, max_volume=None, bpm=None, looping=None, rewind_on_end=None, tone=None, resonance=None))]
     fn new(
         max_volume: Option<f32>,
         bpm: Option<f32>,
         looping: Option<bool>,
         rewind_on_end: Option<bool>,
+        tone: Option<f32>,
+        resonance: Option<f32>,
     ) -> Self {
         let d = core::PlayerOptions::default();
         Self {
@@ -158,16 +165,21 @@ impl PlayerOptions {
             bpm: bpm.or(d.bpm),
             looping: looping.unwrap_or(d.looping),
             rewind_on_end: rewind_on_end.unwrap_or(d.rewind_on_end),
+            tone: tone.unwrap_or(d.tone),
+            resonance: resonance.unwrap_or(d.resonance),
         }
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "PlayerOptions(max_volume={:?}, bpm={}, looping={}, rewind_on_end={})",
+            "PlayerOptions(max_volume={:?}, bpm={}, looping={}, rewind_on_end={}, tone={:?}, \
+             resonance={:?})",
             self.max_volume,
             py_opt(self.bpm),
             py_bool(self.looping),
             py_bool(self.rewind_on_end),
+            self.tone,
+            self.resonance,
         )
     }
 }
@@ -179,6 +191,8 @@ impl From<&PlayerOptions> for core::PlayerOptions {
             bpm: o.bpm,
             looping: o.looping,
             rewind_on_end: o.rewind_on_end,
+            tone: o.tone,
+            resonance: o.resonance,
         }
     }
 }
@@ -211,6 +225,12 @@ struct Status {
     speed_clamps: u64,
     volume_clamps: u64,
     seek_clamps: u64,
+    tone_target: f32,
+    /// Timbre efetivo (com rampa).
+    tone: f32,
+    resonance: f32,
+    tone_clamps: u64,
+    resonance_clamps: u64,
 }
 
 impl From<core::Status> for Status {
@@ -231,6 +251,11 @@ impl From<core::Status> for Status {
             speed_clamps: s.speed_clamps,
             volume_clamps: s.volume_clamps,
             seek_clamps: s.seek_clamps,
+            tone_target: s.tone_target,
+            tone: s.tone,
+            resonance: s.resonance,
+            tone_clamps: s.tone_clamps,
+            resonance_clamps: s.resonance_clamps,
         }
     }
 }
@@ -241,7 +266,8 @@ impl Status {
         format!(
             "Status(state={}, position={:.3}, duration={:.3}, speed_target={:?}, speed={:?}, \
              volume_target={:?}, volume={:?}, max_volume={:?}, bpm={}, stream_errors={}, \
-             buffer_frames={}, latency_ms={}, speed_clamps={}, volume_clamps={}, seek_clamps={})",
+             buffer_frames={}, latency_ms={}, speed_clamps={}, volume_clamps={}, seek_clamps={}, \
+             tone_target={:?}, tone={:?}, resonance={:?}, tone_clamps={}, resonance_clamps={})",
             state_name(self.state),
             self.position,
             self.duration,
@@ -257,6 +283,11 @@ impl Status {
             self.speed_clamps,
             self.volume_clamps,
             self.seek_clamps,
+            self.tone_target,
+            self.tone,
+            self.resonance,
+            self.tone_clamps,
+            self.resonance_clamps,
         )
     }
 }
@@ -369,6 +400,17 @@ impl Player {
     /// Volume (1.0 = nível do arquivo), 0.0..=max_volume, com rampa de ~200 ms.
     fn set_volume(&self, volume: f32) {
         self.inner.set_volume(volume);
+    }
+
+    /// Timbre, -1.0..=1.0, com rampa de ~200 ms. 0 = original; negativo = mais
+    /// abafado; positivo = mais fino/brilhante. Fora da faixa: limita e avisa.
+    fn set_tone(&self, tone: f32) {
+        self.inner.set_tone(tone);
+    }
+
+    /// Ressonância do timbre (Q), 0.707..=4.0. Nunca passa do teto de volume.
+    fn set_resonance(&self, q: f32) {
+        self.inner.set_resonance(q);
     }
 
     /// Liga ou desliga o loop.

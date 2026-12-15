@@ -31,6 +31,8 @@ player.play()
 time.sleep(3)
 player.set_speed(1.5)                   # 50% mais rápido, mesmo tom
 player.set_volume(0.5)
+player.set_tone(-0.6)      # timbre: -1 abafado, 0 original, +1 brilhante
+player.set_resonance(2.0)  # realce perto do corte (0.707 a 4.0)
 time.sleep(3)
 player.stop()
 ```
@@ -47,6 +49,8 @@ Num loop (ex.: de visão computacional), é só chamar `set_speed`/`set_volume` 
 | `set_speed(x)` | 1.0 = original, 0.25 a 4.0 |
 | `set_bpm(bpm)` | precisa de `PlayerOptions(bpm=...)` |
 | `set_volume(v)` | 0.0 a `max_volume` |
+| `set_tone(x)` | -1.0 a 1.0 (0 = original), rampa de 200 ms |
+| `set_resonance(q)` | 0.707 a 4.0; nunca passa do teto de volume |
 | `set_looping(b)`, `seek(segundos)` | loop e posição |
 | `status()` | retrato: `state`, `position`, `duration`, `speed`, `volume`... |
 

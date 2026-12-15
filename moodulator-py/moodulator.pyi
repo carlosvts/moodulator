@@ -32,6 +32,10 @@ class PlayerOptions:
     """Repetir ao chegar no fim. Padrão False."""
     rewind_on_end: bool
     """Ao chegar no fim sem loop, volta para Paused em 0 s. Padrão False."""
+    tone: float
+    """Timbre inicial, -1.0..=1.0 (0 = original). Padrão 0.0."""
+    resonance: float
+    """Ressonância inicial (Q), 0.707..=4.0. Padrão 0.7071 (sem realce)."""
 
     def __init__(
         self,
@@ -40,6 +44,8 @@ class PlayerOptions:
         bpm: Optional[float] = None,
         looping: bool = False,
         rewind_on_end: bool = False,
+        tone: float = 0.0,
+        resonance: float = 0.7071067811865476,
     ) -> None: ...
 
 @final
@@ -81,6 +87,17 @@ class Status:
     def volume_clamps(self) -> int: ...
     @property
     def seek_clamps(self) -> int: ...
+    @property
+    def tone_target(self) -> float: ...
+    @property
+    def tone(self) -> float:
+        """Timbre efetivo (com rampa)."""
+    @property
+    def resonance(self) -> float: ...
+    @property
+    def tone_clamps(self) -> int: ...
+    @property
+    def resonance_clamps(self) -> int: ...
 
 @final
 class Player:
@@ -116,6 +133,10 @@ class Player:
         """Velocidade pelo BPM. Raises BpmUnknownError sem bpm nas opções."""
     def set_volume(self, volume: float) -> None:
         """Volume, 0.0..=max_volume, rampa de ~200 ms."""
+    def set_tone(self, tone: float) -> None:
+        """Timbre, -1.0..=1.0, rampa de ~200 ms. 0 = original; < 0 abafado; > 0 brilhante."""
+    def set_resonance(self, q: float) -> None:
+        """Ressonância (Q), 0.707..=4.0. O nível nunca passa do teto de volume."""
     def set_looping(self, looping: bool) -> None:
         """Liga ou desliga o loop."""
     def seek(self, seconds: float) -> None:

@@ -1,5 +1,5 @@
 // src/player.rs
-//! API pública de reprodução (marco 3). Spec: specs/002-control-api.
+//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter.
 //! Decisões: D-16 a D-26. Contrato: specs/002-control-api/contracts/rust-api.md.
 //!
 //! Nada aqui bloqueia, exceto `open` (decodifica o arquivo) e `wait`.
@@ -8,6 +8,7 @@
 use crate::decoder::{RawAudio, load_music};
 use crate::engine::{Checked, Engine, LimitTracker, Request, Shared, Watchdog, check};
 use crate::error::MoodError;
+pub use crate::filter::{RESONANCE_MAX, RESONANCE_MIN, TONE_MAX, TONE_MIN};
 use crate::stretch::{Speed, Wsola};
 use cpal::{
     ErrorKind,
@@ -81,6 +82,10 @@ pub struct PlayerOptions {
     /// Ao chegar no fim sem loop: volta para `Paused` em 0 s em vez de `Finished`,
     /// esperando um novo `play()` (D-30). Com `looping`, o loop tem prioridade.
     pub rewind_on_end: bool,
+    /// Timbre inicial, `TONE_MIN..=TONE_MAX` (-1..1). 0 = som original (006).
+    pub tone: f32,
+    /// Ressonância inicial (Q), `RESONANCE_MIN..=RESONANCE_MAX` (0,707..4). Mínimo = sem realce.
+    pub resonance: f32,
 }
 
 impl Default for PlayerOptions {
@@ -90,6 +95,8 @@ impl Default for PlayerOptions {
             bpm: None,
             looping: false,
             rewind_on_end: false,
+            tone: 0.0,
+            resonance: RESONANCE_MIN,
         }
     }
 }
@@ -128,6 +135,16 @@ pub struct Status {
     pub volume_clamps: u64,
     /// Pedidos de seek limitados ou ignorados.
     pub seek_clamps: u64,
+    /// Timbre pedido (já limitado), -1..1.
+    pub tone_target: f32,
+    /// Timbre efetivo (no meio da rampa, se houver).
+    pub tone: f32,
+    /// Ressonância (Q) pedida, já limitada.
+    pub resonance: f32,
+    /// Pedidos de timbre limitados ou ignorados.
+    pub tone_clamps: u64,
+    /// Pedidos de ressonância limitados ou ignorados.
+    pub resonance_clamps: u64,
 }
 
 /// Uma música aberta e seu controle. `Send + Sync`: pode ser usado de qualquer thread.
@@ -158,6 +175,8 @@ impl Player {
             options.looping,
             options.rewind_on_end,
         ));
+        shared.tone_target.store(options.tone);
+        shared.resonance_target.store(options.resonance);
 
         // A thread de áudio monta o stream e avisa se deu certo.
         let (ready_tx, ready_rx) = sync_channel(1);
@@ -263,6 +282,42 @@ impl Player {
         }
     }
 
+    /// Timbre, -1.0..=1.0 (rampa de 200 ms). 0 = som original; negativo = mais
+    /// abafado (passa-baixa); positivo = mais fino/brilhante (passa-alta).
+    /// Fora da faixa: limita e avisa uma vez. NaN/infinito: ignora e avisa.
+    pub fn set_tone(&self, tone: f32) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        if let Some(v) = limited(
+            &self.shared.tone_limit,
+            "tone",
+            tone as f64,
+            TONE_MIN as f64,
+            TONE_MAX as f64,
+        ) {
+            self.shared.tone_target.store(v as f32);
+        }
+    }
+
+    /// Ressonância do filtro de timbre (Q), 0.707..=4.0 (rampa de 200 ms).
+    /// Realça perto do corte sem nunca passar do teto de volume (ganho compensado).
+    /// Só tem efeito com timbre diferente de 0. Mesmas regras de faixa do `set_tone`.
+    pub fn set_resonance(&self, q: f32) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        if let Some(v) = limited(
+            &self.shared.resonance_limit,
+            "resonance",
+            q as f64,
+            RESONANCE_MIN as f64,
+            RESONANCE_MAX as f64,
+        ) {
+            self.shared.resonance_target.store(v as f32);
+        }
+    }
+
     /// Liga ou desliga o loop.
     pub fn set_looping(&self, looping: bool) {
         if self.ignore_if_terminal() {
@@ -312,6 +367,11 @@ impl Player {
             speed_clamps: s.speed_limit.count(),
             volume_clamps: s.volume_limit.count(),
             seek_clamps: s.seek_limit.count(),
+            tone_target: s.tone_target.load(),
+            tone: s.tone_now.load(),
+            resonance: s.resonance_target.load(),
+            tone_clamps: s.tone_limit.count(),
+            resonance_clamps: s.resonance_limit.count(),
         }
     }
 
@@ -355,6 +415,18 @@ fn validate(options: &PlayerOptions) -> Result<(), MoodError> {
     {
         return Err(MoodError::InvalidOption(format!(
             "bpm must be > 0, got {b}"
+        )));
+    }
+    let t = options.tone;
+    if !t.is_finite() || !(TONE_MIN..=TONE_MAX).contains(&t) {
+        return Err(MoodError::InvalidOption(format!(
+            "tone must be in {TONE_MIN:.1}..={TONE_MAX:.1}, got {t}"
+        )));
+    }
+    let q = options.resonance;
+    if !q.is_finite() || !(RESONANCE_MIN..=RESONANCE_MAX).contains(&q) {
+        return Err(MoodError::InvalidOption(format!(
+            "resonance must be in {RESONANCE_MIN:.3}..={RESONANCE_MAX:.1}, got {q}"
         )));
     }
     Ok(())
@@ -535,6 +607,26 @@ mod tests {
             },
             PlayerOptions {
                 bpm: Some(-1.0),
+                ..Default::default()
+            },
+            PlayerOptions {
+                tone: 1.5,
+                ..Default::default()
+            },
+            PlayerOptions {
+                tone: f32::NAN,
+                ..Default::default()
+            },
+            PlayerOptions {
+                resonance: 0.5,
+                ..Default::default()
+            },
+            PlayerOptions {
+                resonance: 5.0,
+                ..Default::default()
+            },
+            PlayerOptions {
+                resonance: f32::INFINITY,
                 ..Default::default()
             },
         ];

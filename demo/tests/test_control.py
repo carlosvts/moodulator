@@ -202,3 +202,70 @@ def test_filter_dt_zero_returns_last():
     f = OneEuroFilter()
     f(0.0, 0.3)
     assert f(0.0, 0.9) == pytest.approx(0.3)
+
+
+# --- 006: eixo horizontal -> timbre ------------------------------------------
+
+from control import HandToneController, SmoothedAxis, palm_x, x_to_tone  # noqa: E402
+
+
+def test_x_to_tone_points_and_range():
+    assert x_to_tone(0.15) == pytest.approx(-1.0)
+    assert x_to_tone(0.5) == pytest.approx(0.0)
+    assert x_to_tone(0.85) == pytest.approx(1.0)
+    assert x_to_tone(math.nan) == 0.0
+    for x in (-3.0, 0.0, 1.0, 9.0):
+        assert -1.0 <= x_to_tone(x) <= 1.0
+    xs = [i / 100 for i in range(101)]
+    tones = [x_to_tone(x) for x in xs]
+    assert all(b >= a for a, b in zip(tones, tones[1:]))
+
+
+def test_palm_x_mirrored():
+    hand = [P(0.2, 0.5)] * 21
+    assert palm_x(hand, mirrored=False) == pytest.approx(0.2)
+    assert palm_x(hand, mirrored=True) == pytest.approx(0.8)
+
+
+def test_tone_jitter_is_smoothed():
+    rng = random.Random(6)
+    ctl = HandToneController()
+    tones = []
+    for i in range(int(5 * FPS)):
+        tones.append(ctl.update(i * DT, 0.5 + rng.uniform(-0.02, 0.02)))
+    settled = tones[int(FPS):]
+    assert max(abs(t) for t in settled) <= 0.05
+
+
+def test_tone_returns_to_neutral_without_hand():
+    ctl = HandToneController()
+    t = 0.0
+    for _ in range(int(2 * FPS)):  # mão bem à esquerda
+        ctl.update(t, 0.1)
+        t += DT
+    left = ctl.update(t, 0.1)
+    assert left == pytest.approx(-1.0)
+    lost_at = t
+    while t < lost_at + 0.5 - DT:  # segura 0,5 s
+        t += DT
+        assert ctl.update(t, None) == pytest.approx(-1.0)
+    while t < lost_at + 2.6:  # volta em 2 s
+        t += DT
+        ctl.update(t, None)
+    assert ctl.update(t, None) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_tone_reacquire_has_no_jump():
+    ctl = HandToneController()
+    t = 0.0
+    for _ in range(int(3 * FPS)):  # sem mão: neutro
+        ctl.update(t, None)
+        t += DT
+    prev = ctl.update(t, None)
+    # Mão aparece na direita: o timbre anda no máximo MAX_RATE * DT * 2 por quadro.
+    max_step = 2 * SmoothedAxis.MAX_RATE * DT / 0.70 + 1e-9
+    for _ in range(int(FPS)):
+        t += DT
+        cur = ctl.update(t, 0.95)
+        assert abs(cur - prev) <= max_step
+        prev = cur

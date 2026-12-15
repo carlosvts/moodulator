@@ -10,9 +10,13 @@ Ajustáveis, sem datas fixas. Um por vez.
 | 3.5 | Robustez antes do binding (`specs/003-enhancing`, D-29 a D-34): `DeviceLost`, `wait_timeout`, `rewind_on_end`, mensagens `MOODULATOR[...]` | **Implementado** (2026-12-10); T019 ok em 2026-12-15 (WSL); validação manual pendente (T017–T018) |
 | 4 | Binding PyO3 + maturin, `import moodulator` funcionando (`specs/004-python-binding`, D-35 a D-39; teste com colegas → primeira versão) | **Implementado** (2026-12-15; 30 testes pytest, wheel abi3 local); escuta ok; pendente: T031 (Bluetooth, Linux nativo) |
 | 5 | Demo com OpenCV controlando o áudio (`specs/005-hand-speed-demo`, D-40, D-41; `demo/`) | **Validado ao vivo** (2026-12-15, Fedora: segue a mão sem tremor nem estalo; quadro → comando 55–66 ms, mão → som ~130 ms; D-15 fechado); pendente: T025 (vídeo, SC-007) e T027 (10 min) |
-| 6 | README, GIF da demo e repositório organizado (D-42) | **Em andamento** (2026-12-15): README em inglês, artes em `assets/` (SVG), `musics/` fora do git; pendente: GIF da demo |
+| 6 | README, GIF da demo e repositório organizado (D-42) | **Concluído** (2026-12-15): README em inglês, artes em `assets/` (SVG), `musics/` fora do git; GIF da demo fica para depois |
 
 Depois do marco 6: recursos extras de mixagem (ver `escopo_mvp.md`).
+
+| Pós-6 | Feature | Estado |
+|---|---|---|
+| 006 | Filtro de timbre (`specs/006-tone-filter`, D-43): `set_tone`/`set_resonance`, Python e demo (eixo horizontal) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok; pendente: demo ao vivo no Fedora (T034) |
 
 ## Marco 2
 
