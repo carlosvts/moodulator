@@ -16,4 +16,4 @@ default-members = ["."]
 # Versão única do projeto (D-48): os dois crates e a wheel herdam daqui.
 # Para lançar, suba este número e crie a tag vX.Y.Z igual (docs/lancamento.md).
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0-rc.1"
