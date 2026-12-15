@@ -17,7 +17,7 @@ Versões conferidas em 2026-12-15: **PyO3 0.30.1** (crates.io), **maturin 1.16.0
 ## Versão do PyO3 e abi3 (D-38)
 
 - **Decision**: `pyo3 = { version = "0.30", features = ["abi3-py310"] }`.
-- **Rationale**: 0.30 é a atual; nomes novos desde 0.26: `Python::attach` (antigo `with_gil`) e `Python::detach` (antigo `allow_threads`). `abi3-py310` → uma wheel para CPython ≥ 3.10 (D-38). O maturin define `PYO3_BUILD_EXTENSION_MODULE` sozinho, então a feature `extension-module` não é necessária (conferir no primeiro build; se faltar, adicionar).
+- **Rationale**: 0.30 é a atual; nomes novos desde 0.26: `Python::attach` (antigo `with_gil`) e `Python::detach` (antigo `allow_threads`). `abi3-py310` → uma wheel para CPython ≥ 3.10 (D-38). O maturin define `PYO3_BUILD_EXTENSION_MODULE` sozinho, então a feature `extension-module` não é necessária (conferido em 2026-12-15: build ok sem ela).
 - **Alternatives considered**: sem abi3 (uma wheel por versão de Python).
 
 ## Wheel e glibc
@@ -25,6 +25,7 @@ Versões conferidas em 2026-12-15: **PyO3 0.30.1** (crates.io), **maturin 1.16.0
 - **Decision**: por enquanto, a wheel é gerada localmente (`maturin build --release`) e usada só pelo Carlos. Compatibilidade com glibc mais antiga (manylinux) fica para quando houver uma primeira versão para outras pessoas (Carlos, 2026-12-15).
 - **Rationale**: uma wheel compilada no WSL (glibc 2.43) só instala com glibc ≥ 2.43 (não roda em Ubuntu 22.04/24.04). Como ninguém mais vai usar agora, resolver isso já seria custo sem uso.
 - **Alternatives considered** (para quando voltar): imagem Docker manylinux_2_28 do maturin (traz Pythons 3.10–3.14); `maturin build --zig`; compilar no Linux nativo mais antigo.
+- **Build local** (2026-12-15): `maturin build` tenta "reparar" a wheel copiando a `libasound` para dentro dela (precisa de `patchelf`). Não queremos isso (a ALSA carrega plugins do sistema, ex. o pulse do WSLg). Por isso a wheel local usa `--compatibility linux` (tag `linux_x86_64`, sem reparo): a `libasound` vem do sistema.
 - **Consequência**: a validação "mesmo arquivo em duas versões de Python" (SC-005) e o teste com colegas (US6, SC-007) dependem desse passo; ver Assumptions no plano.
 
 ## `wait(timeout)` com Ctrl+C e sem travar outras threads (FR-006)
@@ -69,7 +70,7 @@ Versões conferidas em 2026-12-15: **PyO3 0.30.1** (crates.io), **maturin 1.16.0
 
 ## Documentação no `help()` e no editor (FR-015)
 
-- **Decision**: docstrings via `///` nos itens do binding (o PyO3 as expõe ao `help()`), mais um `moodulator.pyi` escrito à mão e `py.typed` em `moodulator-py/`, que o maturin inclui na wheel.
+- **Decision**: docstrings via `///` nos itens do binding (o PyO3 as expõe ao `help()`), mais um `moodulator.pyi` escrito à mão em `moodulator-py/`. O maturin monta o pacote `moodulator/` com `__init__.py`, o `.pyi` e um `py.typed` gerado por ele (conferido em 2026-12-15; não precisa de `py.typed` no repo).
 - **Rationale**: a geração automática de stubs do PyO3 (`experimental-inspect`) ainda é experimental.
 - **Risco**: o `.pyi` pode divergir do código; um teste compara os nomes do `.pyi` com `dir(moodulator)` (SC-006).
 

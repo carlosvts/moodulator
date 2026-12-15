@@ -1,5 +1,10 @@
 musics/
 /target
+# Python (binding, 004)
+.venv/
+__pycache__/
+.pytest_cache/
+*.so
 # .claude: só as skills do speckit vão para o repo (o resto, ex. settings.local.json, fica fora)
 .claude/*
 !.claude/skills/

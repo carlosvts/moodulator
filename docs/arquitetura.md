@@ -16,8 +16,15 @@ moodulator/
 │   ├── stretch.rs    # interno: WSOLA (time-stretch, seek, loop) + Speed
 │   └── decoder.rs    # interno: symphonia, arquivo -> samples
 ├── examples/         # demos; o main só chama a lib
+├── moodulator-py/    # binding Python (marco 4, D-35): crate próprio no mesmo workspace
+│   ├── src/lib.rs    # PyO3: Player, PlayerOptions, Status, PlaybackState, exceções
+│   ├── moodulator.pyi
+│   ├── examples/ e tests/ (pytest)
+│   └── pyproject.toml  # maturin; módulo Python "moodulator"
 └── docs/
 ```
+
+O `Cargo.toml` da raiz é o core e também o workspace (`default-members = ["."]`): `cargo test` na raiz não precisa de Python.
 
 Sem `src/main.rs`. Novos módulos (ex.: controle/time-stretch) seguem o mesmo padrão: arquivo próprio + `pub mod` no `lib.rs`.
 
@@ -53,6 +60,13 @@ callback --heartbeat (atomic)--> thread de áudio: Watchdog (500 ms; 2 s no iní
 
 - Dispositivo perdido (003, D-29): heartbeat parado ou erro `DeviceNotAvailable`/`HostUnavailable` → a thread de áudio solta o stream, marca `DeviceLost` (terminal) e libera `wait()`. Contrato das mudanças: `specs/003-enhancing/contracts/rust-api.md`.
 - Do lado Python, a API deve ser simples o bastante para ser chamada de um loop OpenCV (ex.: setar BPM a cada frame).
+
+## Binding Python (marco 4)
+
+- `moodulator-py` embrulha o `Player` do core 1:1 (D-36); não reimplementa regras. Contrato: `specs/004-python-binding/contracts/python-api.md`.
+- Erros: `MoodError` → `MoodulatorError` + 5 categorias (D-37, D-39).
+- `wait(timeout)` solta o interpretador e espera em fatias de 100 ms; entre elas checa Ctrl+C. `open` também solta o interpretador enquanto decodifica.
+- Build: `maturin develop` (dev); wheel abi3 ≥ 3.10 local com `--compatibility linux`, usando a `libasound` do sistema (D-38, D-39).
 
 ## Restrições de tempo real
 

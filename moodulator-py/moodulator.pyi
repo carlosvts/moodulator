@@ -1,0 +1,142 @@
+# Stubs do módulo nativo moodulator (escritos à mão).
+# Fonte: specs/004-python-binding/contracts/python-api.md. Manter em sincronia
+# com moodulator-py/src/lib.rs (tests/test_api.py confere os nomes).
+
+from typing import Optional, final
+
+@final
+class PlaybackState:
+    """Estado da reprodução. Compare com ==."""
+
+    Playing: PlaybackState
+    Paused: PlaybackState
+    Stopped: PlaybackState
+    """Parado por stop(). Terminal."""
+    Finished: PlaybackState
+    """Chegou ao fim sem loop. Terminal."""
+    DeviceLost: PlaybackState
+    """O dispositivo de áudio parou ou sumiu. Terminal."""
+
+    def is_terminal(self) -> bool:
+        """Stopped, Finished e DeviceLost são terminais: comandos são ignorados."""
+
+@final
+class PlayerOptions:
+    """Opções de criação do player (padrões do core)."""
+
+    max_volume: float
+    """Teto de volume, 0.0..=4.0 (1.0 = nível do arquivo). Padrão 1.0."""
+    bpm: Optional[float]
+    """BPM original, se conhecido; habilita set_bpm. Padrão None."""
+    looping: bool
+    """Repetir ao chegar no fim. Padrão False."""
+    rewind_on_end: bool
+    """Ao chegar no fim sem loop, volta para Paused em 0 s. Padrão False."""
+
+    def __init__(
+        self,
+        *,
+        max_volume: float = 1.0,
+        bpm: Optional[float] = None,
+        looping: bool = False,
+        rewind_on_end: bool = False,
+    ) -> None: ...
+
+@final
+class Status:
+    """Retrato do player num instante. Campos podem divergir em até um callback."""
+
+    @property
+    def state(self) -> PlaybackState: ...
+    @property
+    def position(self) -> float:
+        """Posição em segundos."""
+    @property
+    def duration(self) -> float:
+        """Duração em segundos."""
+    @property
+    def speed_target(self) -> float: ...
+    @property
+    def speed(self) -> float:
+        """Velocidade efetiva (com rampa)."""
+    @property
+    def volume_target(self) -> float: ...
+    @property
+    def volume(self) -> float:
+        """Volume efetivo (com rampa)."""
+    @property
+    def max_volume(self) -> float: ...
+    @property
+    def bpm(self) -> Optional[float]:
+        """BPM original × velocidade, se conhecido."""
+    @property
+    def stream_errors(self) -> int: ...
+    @property
+    def buffer_frames(self) -> int: ...
+    @property
+    def latency_ms(self) -> Optional[float]: ...
+    @property
+    def speed_clamps(self) -> int: ...
+    @property
+    def volume_clamps(self) -> int: ...
+    @property
+    def seek_clamps(self) -> int: ...
+
+@final
+class Player:
+    """Uma música aberta e seu controle. Crie com Player.open ou Player.open_with."""
+
+    @staticmethod
+    def open(path: str) -> Player:
+        """Abre com as opções padrão. Estado inicial: Paused em 0 s.
+
+        Raises: FileError, FormatError, DeviceError.
+        """
+    @staticmethod
+    def open_with(path: str, options: PlayerOptions) -> Player:
+        """Abre com as opções dadas. Ainda não toca: chame play().
+
+        Raises: InvalidOptionError, FileError, FormatError, DeviceError.
+        """
+    def play(self) -> None:
+        """Começa ou retoma a reprodução."""
+    def pause(self) -> None:
+        """Pausa (fade de 10 ms); a posição congela."""
+    def stop(self) -> None:
+        """Para de vez e libera o dispositivo. Terminal."""
+    def wait(self, timeout: Optional[float] = None) -> bool:
+        """Espera terminar (Stopped/Finished/DeviceLost). True se terminou.
+
+        timeout em s; None = sem limite; <= 0 = só consulta; NaN/inf = ValueError.
+        Ctrl+C interrompe (KeyboardInterrupt); o player continua.
+        """
+    def set_speed(self, speed: float) -> None:
+        """Velocidade (1.0 = original), 0.25..=4.0. Fora da faixa: limita e avisa."""
+    def set_bpm(self, bpm: float) -> None:
+        """Velocidade pelo BPM. Raises BpmUnknownError sem bpm nas opções."""
+    def set_volume(self, volume: float) -> None:
+        """Volume, 0.0..=max_volume, rampa de ~200 ms."""
+    def set_looping(self, looping: bool) -> None:
+        """Liga ou desliga o loop."""
+    def seek(self, seconds: float) -> None:
+        """Pula para a posição em segundos (limitada a 0..=duração)."""
+    def status(self) -> Status:
+        """Retrato atual."""
+
+class MoodulatorError(Exception):
+    """Base de todos os erros do moodulator."""
+
+class FileError(MoodulatorError):
+    """O arquivo não existe ou não pôde ser aberto."""
+
+class FormatError(MoodulatorError):
+    """Formato não suportado, sem faixa de áudio ou falha ao decodificar."""
+
+class DeviceError(MoodulatorError):
+    """Sem saída de áudio, configuração não suportada ou falha no stream."""
+
+class BpmUnknownError(MoodulatorError):
+    """set_bpm chamado sem bpm nas PlayerOptions."""
+
+class InvalidOptionError(MoodulatorError):
+    """Opção inválida em PlayerOptions."""

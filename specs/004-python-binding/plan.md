@@ -65,7 +65,6 @@ moodulator-py/             # NOVO
 ├── Cargo.toml             # crate moodulator-py; [lib] name = "moodulator_py", cdylib; deps: moodulator (path ".."), pyo3
 ├── pyproject.toml         # build-backend maturin; name = "moodulator"; requires-python >= 3.10; module-name = "moodulator"
 ├── moodulator.pyi         # stubs escritos à mão a partir de contracts/python-api.md
-├── py.typed
 ├── src/lib.rs             # #[pymodule(name = "moodulator")]: Player, PlayerOptions, Status, PlaybackState, exceções
 ├── tests/                 # pytest
 │   ├── test_errors.py     # exceções sem dispositivo (arquivo, formato, opção)

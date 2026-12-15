@@ -6,3 +6,9 @@ edition = "2024"
 [dependencies]
 cpal = "0.18.2"
 symphonia = { version="0.6.1", features=["mp3"] }
+
+# O core é o pacote da raiz; o binding Python fica em moodulator-py/ (D-35, D-39).
+# default-members = ["."]: `cargo test`/`cargo clippy` na raiz só olham o core (sem Python).
+[workspace]
+members = ["moodulator-py"]
+default-members = ["."]

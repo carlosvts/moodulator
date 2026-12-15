@@ -1,0 +1,71 @@
+# moodulator (Python)
+
+Toque uma música e mude a velocidade (sem mudar o tom), o volume e a posição em tempo real, a partir do Python. O núcleo é em Rust; você não precisa saber Rust.
+
+> Só Linux x86_64 por enquanto, com Python ≥ 3.10.
+
+## Instalar
+
+Com a wheel (arquivo `.whl`), num ambiente virtual:
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install moodulator-*.whl
+```
+
+Para quem desenvolve a lib (precisa de Rust, `pkg-config` e `libasound2-dev`), na raiz do repositório:
+
+```sh
+pip install "maturin>=1.16,<2" pytest
+maturin develop --release -m moodulator-py/Cargo.toml
+```
+
+## Tocar e mudar a velocidade
+
+```python
+import time
+import moodulator as md
+
+player = md.Player.open("musica.mp3")   # abre pausado em 0 s
+player.play()
+time.sleep(3)
+player.set_speed(1.5)                   # 50% mais rápido, mesmo tom
+player.set_volume(0.5)
+time.sleep(3)
+player.stop()
+```
+
+Num loop (ex.: de visão computacional), é só chamar `set_speed`/`set_volume` a cada frame: as chamadas voltam na hora e a música muda com rampa suave.
+
+## O que existe
+
+| Chamada | O que faz |
+|---|---|
+| `Player.open(path)` / `Player.open_with(path, PlayerOptions(...))` | abre a música (pausada) |
+| `play()`, `pause()`, `stop()` | transporte (`stop` é definitivo) |
+| `wait(timeout=None)` | espera terminar; `True` se terminou; Ctrl+C interrompe |
+| `set_speed(x)` | 1.0 = original, 0.25 a 4.0 |
+| `set_bpm(bpm)` | precisa de `PlayerOptions(bpm=...)` |
+| `set_volume(v)` | 0.0 a `max_volume` |
+| `set_looping(b)`, `seek(segundos)` | loop e posição |
+| `status()` | retrato: `state`, `position`, `duration`, `speed`, `volume`... |
+
+`PlayerOptions(max_volume=1.0, bpm=None, looping=False, rewind_on_end=False)`; `rewind_on_end=True` faz a música voltar ao início pausada quando acaba.
+
+Compare o estado com `md.PlaybackState`: `Playing`, `Paused`, `Stopped`, `Finished`, `DeviceLost` (os três últimos são terminais: `status().state.is_terminal()`).
+
+Valores fora da faixa não são erro: a lib limita e avisa uma vez no terminal (`MOODULATOR[WARN]: ...`).
+
+## Erros
+
+Todos herdam de `md.MoodulatorError`:
+
+| Exceção | Quando |
+|---|---|
+| `FileError` | arquivo não existe ou não abre |
+| `FormatError` | formato não suportado / não é áudio |
+| `DeviceError` | sem saída de áudio ou falha do dispositivo |
+| `BpmUnknownError` | `set_bpm` sem `bpm` nas opções |
+| `InvalidOptionError` | opção inválida (ex.: `max_volume=10`) |
+
+Mais exemplos: `moodulator-py/examples/control_demo.py`. Ajuda dentro do Python: `help(md.Player)`.

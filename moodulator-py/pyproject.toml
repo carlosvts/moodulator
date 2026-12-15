@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "moodulator"
+description = "Real-time audio modulation (speed/BPM, volume, transport) for HRI, written in Rust"
+requires-python = ">=3.10"
+dynamic = ["version"]
+
+[tool.maturin]
+module-name = "moodulator"

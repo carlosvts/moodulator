@@ -1,0 +1,17 @@
+[package]
+name = "moodulator-py"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Python bindings for moodulator (PyO3)"
+
+# O nome da lib Rust não pode ser "moodulator" (colidiria com o crate do core);
+# o Python vê "moodulator" por causa do module-name no pyproject.toml (research 004).
+[lib]
+name = "moodulator_py"
+crate-type = ["cdylib"]
+
+[dependencies]
+moodulator = { path = ".." }
+# abi3-py310: uma wheel serve para todo CPython >= 3.10 (D-38).
+pyo3 = { version = "0.30", features = ["abi3-py310"] }

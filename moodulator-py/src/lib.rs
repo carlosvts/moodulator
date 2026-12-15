@@ -1,0 +1,431 @@
+//! Binding Python do moodulator (marco 4, `specs/004-python-binding`).
+//!
+//! Espelha 1:1 a API Rust do `moodulator::player` (D-36). Toda regra (faixas,
+//! limites, avisos) fica no core: aqui só convertemos tipos e erros (FR-004).
+//! Contrato: `specs/004-python-binding/contracts/python-api.md`.
+
+use std::time::{Duration, Instant};
+
+use moodulator::error::MoodError;
+use moodulator::player as core;
+use pyo3::create_exception;
+use pyo3::exceptions::{PyException, PyValueError};
+use pyo3::prelude::*;
+
+// ---------------------------------------------------------------------------
+// Exceções (D-37, D-39): uma base e 5 categorias.
+// ---------------------------------------------------------------------------
+
+create_exception!(
+    moodulator,
+    MoodulatorError,
+    PyException,
+    "Base de todos os erros do moodulator."
+);
+create_exception!(
+    moodulator,
+    FileError,
+    MoodulatorError,
+    "O arquivo não existe ou não pôde ser aberto."
+);
+create_exception!(
+    moodulator,
+    FormatError,
+    MoodulatorError,
+    "Formato não suportado, arquivo sem faixa de áudio ou falha ao decodificar."
+);
+create_exception!(
+    moodulator,
+    DeviceError,
+    MoodulatorError,
+    "Sem dispositivo de saída, configuração não suportada ou falha no stream de áudio."
+);
+create_exception!(
+    moodulator,
+    BpmUnknownError,
+    MoodulatorError,
+    "set_bpm chamado sem `bpm` nas PlayerOptions."
+);
+create_exception!(
+    moodulator,
+    InvalidOptionError,
+    MoodulatorError,
+    "Opção inválida em PlayerOptions."
+);
+
+/// Converte um erro do core na exceção Python da categoria certa.
+/// A mensagem é o `Display` do core, que já diz o motivo exato.
+fn to_pyerr(e: MoodError) -> PyErr {
+    let msg = e.to_string();
+    match e {
+        MoodError::FileNotFound(_) => FileError::new_err(msg),
+        MoodError::UnsupportedFormat(_) | MoodError::NoAudioTrack | MoodError::Decode(_) => {
+            FormatError::new_err(msg)
+        }
+        MoodError::NoOutputDevice | MoodError::UnsupportedDeviceConfig | MoodError::Stream(_) => {
+            DeviceError::new_err(msg)
+        }
+        MoodError::BpmUnknown => BpmUnknownError::new_err(msg),
+        MoodError::InvalidOption(_) => InvalidOptionError::new_err(msg),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PlaybackState
+// ---------------------------------------------------------------------------
+
+/// Estado da reprodução. Compare com `==`, ex.: `s.state == PlaybackState.Playing`.
+#[pyclass(eq, name = "PlaybackState", module = "moodulator")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlaybackState {
+    Playing,
+    Paused,
+    /// Parado por `stop()`. Terminal.
+    Stopped,
+    /// Chegou ao fim sem loop. Terminal.
+    Finished,
+    /// O dispositivo de áudio parou ou sumiu. Terminal.
+    DeviceLost,
+}
+
+impl From<core::PlaybackState> for PlaybackState {
+    fn from(s: core::PlaybackState) -> Self {
+        match s {
+            core::PlaybackState::Playing => Self::Playing,
+            core::PlaybackState::Paused => Self::Paused,
+            core::PlaybackState::Stopped => Self::Stopped,
+            core::PlaybackState::Finished => Self::Finished,
+            core::PlaybackState::DeviceLost => Self::DeviceLost,
+        }
+    }
+}
+
+impl From<PlaybackState> for core::PlaybackState {
+    fn from(s: PlaybackState) -> Self {
+        match s {
+            PlaybackState::Playing => Self::Playing,
+            PlaybackState::Paused => Self::Paused,
+            PlaybackState::Stopped => Self::Stopped,
+            PlaybackState::Finished => Self::Finished,
+            PlaybackState::DeviceLost => Self::DeviceLost,
+        }
+    }
+}
+
+#[pymethods]
+impl PlaybackState {
+    /// `Stopped`, `Finished` e `DeviceLost` são terminais: comandos são ignorados.
+    fn is_terminal(&self) -> bool {
+        // A regra é a do core; aqui só convertemos.
+        core::PlaybackState::from(*self).is_terminal()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PlayerOptions
+// ---------------------------------------------------------------------------
+
+/// Opções de criação do player. Omitidas → padrão do core
+/// (max_volume=1.0, bpm=None, looping=False, rewind_on_end=False).
+///
+/// - max_volume: teto de volume, 0.0..=4.0 (1.0 = nível do arquivo).
+/// - bpm: BPM original da música, se conhecido; habilita set_bpm.
+/// - looping: repetir ao chegar no fim.
+/// - rewind_on_end: ao chegar no fim sem loop, volta para Paused em 0 s.
+#[pyclass(get_all, set_all, name = "PlayerOptions", module = "moodulator")]
+#[derive(Clone)]
+struct PlayerOptions {
+    max_volume: f32,
+    bpm: Option<f32>,
+    looping: bool,
+    rewind_on_end: bool,
+}
+
+#[pymethods]
+impl PlayerOptions {
+    // Os padrões vêm de `core::PlayerOptions::default()`, para não duplicar valores.
+    #[new]
+    #[pyo3(signature = (*, max_volume=None, bpm=None, looping=None, rewind_on_end=None))]
+    fn new(
+        max_volume: Option<f32>,
+        bpm: Option<f32>,
+        looping: Option<bool>,
+        rewind_on_end: Option<bool>,
+    ) -> Self {
+        let d = core::PlayerOptions::default();
+        Self {
+            max_volume: max_volume.unwrap_or(d.max_volume),
+            bpm: bpm.or(d.bpm),
+            looping: looping.unwrap_or(d.looping),
+            rewind_on_end: rewind_on_end.unwrap_or(d.rewind_on_end),
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "PlayerOptions(max_volume={:?}, bpm={}, looping={}, rewind_on_end={})",
+            self.max_volume,
+            py_opt(self.bpm),
+            py_bool(self.looping),
+            py_bool(self.rewind_on_end),
+        )
+    }
+}
+
+impl From<&PlayerOptions> for core::PlayerOptions {
+    fn from(o: &PlayerOptions) -> Self {
+        Self {
+            max_volume: o.max_volume,
+            bpm: o.bpm,
+            looping: o.looping,
+            rewind_on_end: o.rewind_on_end,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Status
+// ---------------------------------------------------------------------------
+
+/// Retrato do player num instante (telemetria). Os campos podem divergir entre si
+/// em até um callback de áudio (~10–20 ms).
+#[pyclass(frozen, get_all, name = "Status", module = "moodulator")]
+struct Status {
+    state: PlaybackState,
+    /// Posição em segundos.
+    position: f64,
+    /// Duração em segundos.
+    duration: f64,
+    speed_target: f32,
+    /// Velocidade efetiva (com rampa).
+    speed: f32,
+    volume_target: f32,
+    /// Volume efetivo (com rampa).
+    volume: f32,
+    max_volume: f32,
+    /// BPM original × velocidade, se o BPM original for conhecido.
+    bpm: Option<f32>,
+    stream_errors: u64,
+    buffer_frames: u32,
+    latency_ms: Option<f32>,
+    speed_clamps: u64,
+    volume_clamps: u64,
+    seek_clamps: u64,
+}
+
+impl From<core::Status> for Status {
+    fn from(s: core::Status) -> Self {
+        Self {
+            state: s.state.into(),
+            position: s.position,
+            duration: s.duration,
+            speed_target: s.speed_target,
+            speed: s.speed,
+            volume_target: s.volume_target,
+            volume: s.volume,
+            max_volume: s.max_volume,
+            bpm: s.bpm,
+            stream_errors: s.stream_errors,
+            buffer_frames: s.buffer_frames,
+            latency_ms: s.latency_ms,
+            speed_clamps: s.speed_clamps,
+            volume_clamps: s.volume_clamps,
+            seek_clamps: s.seek_clamps,
+        }
+    }
+}
+
+#[pymethods]
+impl Status {
+    fn __repr__(&self) -> String {
+        format!(
+            "Status(state={}, position={:.3}, duration={:.3}, speed_target={:?}, speed={:?}, \
+             volume_target={:?}, volume={:?}, max_volume={:?}, bpm={}, stream_errors={}, \
+             buffer_frames={}, latency_ms={}, speed_clamps={}, volume_clamps={}, seek_clamps={})",
+            state_name(self.state),
+            self.position,
+            self.duration,
+            self.speed_target,
+            self.speed,
+            self.volume_target,
+            self.volume,
+            self.max_volume,
+            py_opt(self.bpm),
+            self.stream_errors,
+            self.buffer_frames,
+            py_opt(self.latency_ms),
+            self.speed_clamps,
+            self.volume_clamps,
+            self.seek_clamps,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Player
+// ---------------------------------------------------------------------------
+
+/// Tamanho máximo de cada espera em `wait()`: entre fatias o Python checa Ctrl+C.
+const WAIT_SLICE: Duration = Duration::from_millis(100);
+
+/// Uma música aberta e seu controle. Crie com `Player.open` ou `Player.open_with`.
+/// Pode ser usado de qualquer thread. Ao ser liberado, o som para.
+#[pyclass(frozen, name = "Player", module = "moodulator")]
+struct Player {
+    // O `Drop` do core para o áudio e encerra a thread de áudio (FR-010).
+    inner: core::Player,
+}
+
+#[pymethods]
+impl Player {
+    /// Abre com as opções padrão. Estado inicial: Paused em 0 s.
+    /// Erros: FileError, FormatError, DeviceError.
+    #[staticmethod]
+    fn open(py: Python<'_>, path: &str) -> PyResult<Self> {
+        let path = path.to_owned();
+        // Decodificar pode levar segundos: solta o interpretador enquanto isso.
+        let inner = py
+            .detach(move || core::Player::open(&path))
+            .map_err(to_pyerr)?;
+        Ok(Self { inner })
+    }
+
+    /// Abre com as opções dadas. Ainda não toca: chame play().
+    /// Erros: InvalidOptionError, FileError, FormatError, DeviceError.
+    #[staticmethod]
+    fn open_with(py: Python<'_>, path: &str, options: PyRef<'_, PlayerOptions>) -> PyResult<Self> {
+        let path = path.to_owned();
+        let opts = core::PlayerOptions::from(&*options);
+        let inner = py
+            .detach(move || core::Player::open_with(&path, opts))
+            .map_err(to_pyerr)?;
+        Ok(Self { inner })
+    }
+
+    /// Começa ou retoma a reprodução.
+    fn play(&self) {
+        self.inner.play();
+    }
+
+    /// Pausa (fade de 10 ms); a posição congela.
+    fn pause(&self) {
+        self.inner.pause();
+    }
+
+    /// Para de vez (fade de 10 ms) e libera o dispositivo. Terminal.
+    fn stop(&self) {
+        self.inner.stop();
+    }
+
+    /// Espera o player terminar (Stopped, Finished ou DeviceLost).
+    ///
+    /// timeout em segundos; None = sem limite; <= 0 = só consulta.
+    /// Devolve True se terminou, False se o tempo acabou antes.
+    /// Ctrl+C interrompe a espera (KeyboardInterrupt); o player continua.
+    #[pyo3(signature = (timeout=None))]
+    fn wait(&self, py: Python<'_>, timeout: Option<f64>) -> PyResult<bool> {
+        let deadline = match timeout {
+            None => None,
+            Some(t) if !t.is_finite() => {
+                return Err(PyValueError::new_err(format!(
+                    "timeout must be a finite number of seconds or None, got {t}"
+                )));
+            }
+            Some(t) => {
+                // Negativo → 0 (só consulta). Valores enormes → sem limite prático.
+                let d = Duration::try_from_secs_f64(t.max(0.0)).unwrap_or(Duration::MAX);
+                Instant::now().checked_add(d)
+            }
+        };
+
+        loop {
+            let slice = match deadline {
+                None => WAIT_SLICE,
+                Some(d) => d.saturating_duration_since(Instant::now()).min(WAIT_SLICE),
+            };
+            // Solta o interpretador: outras threads Python rodam durante a espera.
+            if py.detach(|| self.inner.wait_timeout(slice)) {
+                return Ok(true);
+            }
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                return Ok(false);
+            }
+            // Ctrl+C (ou outro sinal) vira exceção Python aqui.
+            py.check_signals()?;
+        }
+    }
+
+    /// Velocidade (1.0 = original), 0.25..=4.0. Fora da faixa: limita e avisa uma vez.
+    fn set_speed(&self, speed: f32) {
+        self.inner.set_speed(speed);
+    }
+
+    /// Velocidade pelo BPM desejado (precisa de `bpm` nas opções).
+    /// Erro: BpmUnknownError sem BPM original; a música continua.
+    fn set_bpm(&self, bpm: f32) -> PyResult<()> {
+        self.inner.set_bpm(bpm).map_err(to_pyerr)
+    }
+
+    /// Volume (1.0 = nível do arquivo), 0.0..=max_volume, com rampa de ~200 ms.
+    fn set_volume(&self, volume: f32) {
+        self.inner.set_volume(volume);
+    }
+
+    /// Liga ou desliga o loop.
+    fn set_looping(&self, looping: bool) {
+        self.inner.set_looping(looping);
+    }
+
+    /// Pula para a posição em segundos (limitada a 0..=duração).
+    fn seek(&self, seconds: f64) {
+        self.inner.seek(seconds);
+    }
+
+    /// Retrato atual (estado, posição, velocidade, volume, saúde do stream...).
+    fn status(&self) -> Status {
+        self.inner.status().into()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Módulo
+// ---------------------------------------------------------------------------
+
+/// moodulator: modulação de áudio em tempo real (velocidade/BPM, volume, transporte).
+#[pymodule(name = "moodulator")]
+fn moodulator_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = m.py();
+    m.add_class::<Player>()?;
+    m.add_class::<PlayerOptions>()?;
+    m.add_class::<Status>()?;
+    m.add_class::<PlaybackState>()?;
+    m.add("MoodulatorError", py.get_type::<MoodulatorError>())?;
+    m.add("FileError", py.get_type::<FileError>())?;
+    m.add("FormatError", py.get_type::<FormatError>())?;
+    m.add("DeviceError", py.get_type::<DeviceError>())?;
+    m.add("BpmUnknownError", py.get_type::<BpmUnknownError>())?;
+    m.add("InvalidOptionError", py.get_type::<InvalidOptionError>())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Auxiliares de __repr__ (formato Python: None, True, False)
+// ---------------------------------------------------------------------------
+
+fn py_opt(v: Option<f32>) -> String {
+    v.map_or_else(|| "None".to_owned(), |x| format!("{x:?}"))
+}
+
+fn py_bool(b: bool) -> &'static str {
+    if b { "True" } else { "False" }
+}
+
+fn state_name(s: PlaybackState) -> &'static str {
+    match s {
+        PlaybackState::Playing => "PlaybackState.Playing",
+        PlaybackState::Paused => "PlaybackState.Paused",
+        PlaybackState::Stopped => "PlaybackState.Stopped",
+        PlaybackState::Finished => "PlaybackState.Finished",
+        PlaybackState::DeviceLost => "PlaybackState.DeviceLost",
+    }
+}
