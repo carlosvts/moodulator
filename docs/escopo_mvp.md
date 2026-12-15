@@ -24,7 +24,8 @@ Escolhida primeiro: **filtro de timbre** (`specs/006-...`). As demais ficam aqui
 - Limitador sempre ligado + compressão opcional: **feito**, `specs/009-limiter-compressor` (D-46); substituiu o clamp da soma seco+molhado do reverb.
 - Ideia futura (fora do 009, D-46): parâmetros clássicos da compressão (limiar, razão, ataque, soltura) e limitador por "true peak".
 - Múltiplas faixas / stems, crossfade entre músicas.
-- Helper de máquina de estados em Python (D-16): estados → parâmetros, com transições suaves e histerese. **Próxima** (Carlos, 2026-12-15).
+- Helper de máquina de estados em Python (D-16): estados → parâmetros, com transições suaves e histerese. **Feito**, `specs/010-mood-state-machine` (D-47).
+- Ideias futuras (fora do 010): detector de expressão/emoção (com cuidado de privacidade e incerteza), várias máquinas sincronizadas, estados aprendidos.
 - Nó ROS 2 expondo o player (tópicos/serviços).
 - Novas demos: presença/distância, gesto → timbre, expressão → BPM (esta infere emoção: princípio III).
 - CI (GitHub Actions) + wheel manylinux + PyPI (D-38; exige licença).

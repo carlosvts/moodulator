@@ -1,8 +1,28 @@
-# Stubs do módulo nativo moodulator (escritos à mão).
-# Fonte: specs/004-python-binding/contracts/python-api.md. Manter em sincronia
-# com moodulator-py/src/lib.rs (tests/test_api.py confere os nomes).
+# Stubs do módulo nativo moodulator._core (escritos à mão), reexportado por
+# moodulator/__init__.py. Fonte: specs/004-python-binding/contracts/python-api.md
+# e specs/010-mood-state-machine/contracts/api.md. Manter em sincronia com
+# moodulator-py/src/lib.rs (tests/test_api.py confere os nomes).
 
-from typing import Optional, final
+from typing import Final, Optional, final
+
+SPEED_MIN: Final[float]
+"""Faixa de set_speed: 0.25..4.0."""
+SPEED_MAX: Final[float]
+TONE_MIN: Final[float]
+"""Faixa de set_tone: -1.0..1.0."""
+TONE_MAX: Final[float]
+RESONANCE_MIN: Final[float]
+"""Faixa de set_resonance: 0.7071..4.0."""
+RESONANCE_MAX: Final[float]
+PITCH_MIN: Final[float]
+"""Faixa de set_pitch: 0.5..2.0."""
+PITCH_MAX: Final[float]
+REVERB_MIN: Final[float]
+"""Faixa de set_reverb: 0.0..1.0."""
+REVERB_MAX: Final[float]
+COMPRESSION_MIN: Final[float]
+"""Faixa de set_compression: 0.0..1.0."""
+COMPRESSION_MAX: Final[float]
 
 @final
 class PlaybackState:

@@ -23,11 +23,12 @@ The core does audio only. Deciding *what* to do (reacting to a face, a hand, a r
 - **Reverb** in real time: one knob from 0 (dry, bit-for-bit original) to 1 (big hall, ~3.5 s tail). Own 8-line feedback delay network; level-compensated and never above the volume ceiling. Pause freezes the tail, seek clears it, and at the end of the song the tail rings out.
 - **Always-on peak limiter**: the output never goes above `min(1, max_volume)`, with no clipping distortion (2 ms look-ahead). Below the ceiling it changes nothing.
 - **Compression** with one knob from 0 (off, bit-for-bit original) to 1 (quiet and loud parts much closer), level-compensated.
+- **Mood state machine** (Python, `moodulator.mood`): your detector reports labels with a confidence (`observe("happy", 0.8)`); the machine switches mood only on firm estimates (hysteresis, minimum time per mood, back to neutral when estimates stop) and glides all parameters over 2 s. Your own controls (e.g. gestures) adjust on top of the mood.
 - **Control API**: play, pause, stop, seek, loop, volume, speed, BPM, tone, resonance, pitch, reverb, wait with timeout, and a status snapshot (state, position, speed, latency, clamps).
 - **Safe by default**: out-of-range values are clamped (with a single warning), a volume ceiling is set when opening, and changes ramp instead of jumping.
 - **Resilient**: if the audio device disappears (e.g. Bluetooth headphones turned off) the player reports `DeviceLost` instead of hanging.
 - **Python bindings** (PyO3 + maturin): `import moodulator`, same API as Rust, with typed exceptions and stubs for autocompletion.
-- **Hand demo**: raise your hand and the music speeds up, lower it and it slows down; move it left/right to change the tone; pinch thumb and index finger to change the pitch; raise a second hand for reverb (OpenCV + MediaPipe, see [`demo/`](demo/)).
+- **Hand demo**: raise your hand and the music speeds up, lower it and it slows down; move it left/right to change the tone; pinch thumb and index finger to change the pitch; raise a second hand for reverb; keys 1/2/3 pick a mood (OpenCV + MediaPipe, see [`demo/`](demo/)).
 
 Linux only for now (x86_64), via ALSA/PulseAudio/PipeWire.
 
@@ -61,6 +62,22 @@ player.wait(5.0)           # wait up to 5 s (Ctrl+C works)
 player.stop()
 ```
 
+Mood state machine: the detector is yours; the machine decides when the mood really changed and glides the sound.
+
+```python
+from moodulator.mood import MoodMachine, MoodState
+
+mood = MoodMachine(player, [
+    MoodState("calm", speed=0.85, reverb=0.5),
+    MoodState("excited", speed=1.25, compression=0.7),
+])
+while True:                       # once per camera frame
+    for label, conf in detector():
+        mood.observe(label, conf)  # estimates, not facts about the person
+    if change := mood.update():
+        print(change)              # e.g. neutral -> excited (estimate, t=...)
+```
+
 More in [`moodulator-py/README.md`](moodulator-py/README.md) (in Portuguese).
 
 ## Quick start (Rust)
@@ -80,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Examples: `cargo run --release --example control_demo song.mp3` (also `play_file`, `play_speed`, `speed_sweep`, `tone_sweep`, `pitch_sweep`, `reverb_sweep`, `dynamics_sweep`).
+Examples: `cargo run --release --example control_demo song.mp3` (also `play_file`, `play_speed`, `speed_sweep`, `tone_sweep`, `pitch_sweep`, `reverb_sweep`, `dynamics_sweep`). Python: `moodulator-py/examples/` (`mood_demo.py` plays a scripted, noisy detector).
 
 ## Hand demo
 
@@ -110,7 +127,7 @@ No music ships with the repository. Use your own files (MP3, WAV, FLAC, OGG…);
 
 ## Status
 
-Milestones 1–5 are done: playback, real-time time-stretch, control API, Python bindings and the webcam demo. Milestone 6 (this README, visuals, repo cleanup) is in progress. After it come the extra features: tone filter (`specs/006-tone-filter`), pitch shift (`specs/007-pitch-shift`), reverb (`specs/008-reverb`) and limiter/compressor (`specs/009-limiter-compressor`); next: a state-machine helper. More ideas are listed in [`docs/escopo_mvp.md`](docs/escopo_mvp.md). See [`docs/marcos.md`](docs/marcos.md).
+Milestones 1–5 are done: playback, real-time time-stretch, control API, Python bindings and the webcam demo. Milestone 6 (this README, visuals, repo cleanup) is in progress. After it come the extra features: tone filter (`specs/006-tone-filter`), pitch shift (`specs/007-pitch-shift`), reverb (`specs/008-reverb`), limiter/compressor (`specs/009-limiter-compressor`) and the mood state machine (`specs/010-mood-state-machine`). More ideas are listed in [`docs/escopo_mvp.md`](docs/escopo_mvp.md). See [`docs/marcos.md`](docs/marcos.md).
 
 ## Development
 

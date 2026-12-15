@@ -66,6 +66,48 @@ Compare o estado com `md.PlaybackState`: `Playing`, `Paused`, `Stopped`, `Finish
 
 Valores fora da faixa não são erro: a lib limita e avisa uma vez no terminal (`MOODULATOR[WARN]: ...`).
 
+Faixas: `md.SPEED_MIN/MAX`, `md.TONE_MIN/MAX`, `md.RESONANCE_MIN/MAX`, `md.PITCH_MIN/MAX`, `md.REVERB_MIN/MAX`, `md.COMPRESSION_MIN/MAX`.
+
+## Máquina de estados de humor (`moodulator.mood`)
+
+Você define humores com o som de cada um; o seu detector (expressão, gesto, postura...) informa a cada quadro estimativas `(rótulo, confiança 0..1)`; a máquina decide quando o humor mudou de verdade e faz a transição.
+
+```python
+import moodulator as md
+from moodulator.mood import MoodMachine, MoodState
+
+player = md.Player.open_with("musica.mp3", md.PlayerOptions(max_volume=0.8))
+mood = MoodMachine(player, [
+    MoodState("calmo", speed=0.85, reverb=0.5),
+    MoodState("agitado", speed=1.25, compression=0.7),
+], "neutro")
+player.play()
+while True:                          # uma vez por quadro da câmera
+    for rotulo, conf in detector():  # o seu detector
+        mood.observe(rotulo, conf)
+    mood.adjust("speed", fator_da_mao)  # opcional: ajuste em cima do humor
+    if troca := mood.update():
+        print(troca)                 # neutro -> agitado (estimate, t=...)
+```
+
+| Regra (padrão em `MoodConfig`) | |
+|---|---|
+| Entra num humor | confiança ≥ 0,6 sem parar por 1 s (e maior que a do humor atual) |
+| Sai para o neutro | confiança do humor atual < 0,4 por 1 s, ou nenhuma estimativa por 2 s |
+| Tempo mínimo num humor | 3 s antes de qualquer troca automática |
+| Transição | 2 s, suave, sem saltos (mesmo trocando no meio de outra) |
+
+- Parâmetros: `speed`, `volume`, `tone`, `resonance`, `pitch`, `reverb`, `compression`. O que um humor não define volta ao valor do neutro (o do player quando a máquina foi criada); o que nenhum humor define, a máquina nunca toca.
+- `adjust(param, v)`: `speed`, `pitch`, `volume` e `resonance` **multiplicam** a base (neutro 1,0); `tone`, `reverb` e `compression` **somam** (neutro 0,0). O resultado fica sempre na faixa do player.
+- `go("calmo")` força um humor e entra em **modo manual** (as estimativas não trocam mais) até `release()`.
+- `update()` devolve a troca (`MoodChange`: `previous`, `current`, `reason`, `time`) ou `None`; `status()` mostra estado, modo, candidato, confianças, transição e contadores (`print(mood.status())` dá uma linha legível).
+- Nada roda sozinho: sem `update()`, nada muda. Para testes, passe `clock=` (um relógio falso) e tudo fica determinístico.
+- Rótulos inválidos ou desconhecidos são ignorados com aviso único; definição errada dá `ValueError` na criação.
+
+**Rótulos são estimativas do seu detector, não fatos sobre a pessoa.** A máquina guarda só a última estimativa de cada rótulo, em memória, por 2 s. Se o seu projeto gravar rótulos, faça isso só com consentimento de quem está sendo observado.
+
+Exemplo sem câmera: `python moodulator-py/examples/mood_demo.py musica.mp3` (detector simulado com ruído; imprime as trocas).
+
 ## Erros
 
 Todos herdam de `md.MoodulatorError`:

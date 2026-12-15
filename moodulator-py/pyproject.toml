@@ -9,4 +9,6 @@ requires-python = ">=3.10"
 dynamic = ["version"]
 
 [tool.maturin]
-module-name = "moodulator"
+module-name = "moodulator._core"
+python-source = "python"
+exclude = ["**/__pycache__/**"]

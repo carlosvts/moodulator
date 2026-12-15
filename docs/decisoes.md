@@ -186,6 +186,15 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Plano do 009 (`specs/009-limiter-compressor/research.md`): limitador com **lookahead de 2 ms** (atraso fixo; identidade abaixo do teto); **compressão antes do volume**; **clamp ±1 do reverb (008) removido** (o limitador cuida do pico); o fade de pausa/seek/stop passa para depois do limitador.
 - Na implementação do 009 (Carlos): o teto do limitador passa a ser **`min(1, max_volume)`** (0 dBFS no máximo), para manter a garantia do 008 (pico ≤ teto de volume) sem o clamp do reverb. Continua sem opção na API.
 
+### D-47 — Escopo da máquina de estados (010) (2026-12-15)
+- **Python puro dentro do pacote `moodulator`** (ex.: `moodulator.mood`), como pede a D-16: o grupo lê e estende sem Rust. O pacote vira "misto" no maturin (módulo nativo interno + `__init__.py` que reexporta tudo); `import moodulator` continua igual.
+- **Entrada por rótulos com confiança**: o código do usuário informa estimativas (ex.: `observe("alegre", 0.8)`); a máquina só troca de estado com confiança acima de um limiar por um tempo mínimo (histerese) e volta ao neutro sem observações. Também aceita ir direto a um estado (ex.: `go("calmo")`). Estado inferido é tratado como incerto (princípio III).
+- **Demonstração**: exemplo sem câmera com roteiro de observações simuladas (com ruído, para ver a histerese) e **teclas** na demo da mão escolhendo estados. Sem inferência nova de pessoa (sem rosto/emoção).
+- **Estado define a base**: o estado dá a base de cada parâmetro e o código dá um ajuste em cima, pela própria máquina (ex.: velocidade = base do humor combinada com a mão); os dois não brigam pelo mesmo controle.
+- **Tempos padrão "calmos"**: entrada 0,6, saída 0,4, confirmação 1 s, mínimo de 3 s no estado, neutro após 2 s sem estimativas, transição de 2 s (todos configuráveis).
+- **Forçar um estado prende em modo manual**: estimativas não causam trocas até o código devolver o controle (automático); senão a volta ao neutro sem estimativas desfaria a tecla da demo em 2 s.
+- Plano (`specs/010-mood-state-machine/research.md`): **pacote misto** no maturin (`moodulator._core` + `moodulator/__init__.py` + `moodulator/mood.py`); binding exporta as **constantes de faixa** (`SPEED_MIN/MAX` etc.); ajuste **natural por parâmetro** (velocidade, tom, volume e ressonância multiplicam; timbre, reverb e compressão somam); **`update()` devolve a troca** (ou `None`); demo com estados **calmo / alegre / agitado** nas teclas 1/2/3 e 0 = neutro automático.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

@@ -3,7 +3,9 @@ spec 006, a posição horizontal controla o timbre (esquerda abafado, direita
 brilhante; --no-tone desliga); com a spec 007, a pinça polegar-indicador controla
 o tom (fechada = grave, aberta = agudo; --no-pitch desliga); com a spec 008, a
 altura da segunda mão controla o reverb (sem segunda mão = seco; --no-reverb desliga); com a
-spec 009, a tecla c alterna a compressão (0 <-> 0,7).
+spec 009, a tecla c alterna a compressão (0 <-> 0,7); com a spec 010, as teclas 1/2/3
+escolhem um humor (calmo, alegre, agitado) e 0 volta ao neutro automático. Os
+gestos viram ajustes em cima do humor (moodulator.mood).
 
     python demo/hand_speed.py --music musics/i-wish-you-love.mp3            # webcam 0
     python demo/hand_speed.py --music ... --video demo/videos/mao.mp4      # vídeo
@@ -34,7 +36,12 @@ import mediapipe as mp  # noqa: E402
 from mediapipe.tasks.python import BaseOptions, vision  # noqa: E402
 
 import moodulator  # noqa: E402
+from moodulator.mood import MoodMachine, MoodState  # noqa: E402
 from control import (  # noqa: E402
+    MOOD_AUTO_KEY,
+    MOOD_KEYS,
+    MOOD_NEUTRAL,
+    MOOD_STATES,
     HandPitchController,
     HandReverbController,
     HandRoles,
@@ -176,6 +183,16 @@ class Timing:
         print("   reverb a cada 1 s:    ", " ".join(marks))
 
 
+def send(mood, speed, tone, pitch, reverb, compression):
+    """Gestos -> ajustes sobre o humor atual; a máquina envia ao player (010)."""
+    mood.adjust("speed", speed)
+    mood.adjust("tone", tone)
+    mood.adjust("pitch", pitch)
+    mood.adjust("reverb", reverb)
+    mood.adjust("compression", compression)
+    mood.update()
+
+
 def draw_hud(
     frame,
     *,
@@ -193,6 +210,7 @@ def draw_hud(
     reverb,
     reverb_on,
     status,
+    mood_status,
     notice,
 ):
     h_img, w_img = frame.shape[:2]
@@ -256,8 +274,12 @@ def draw_hud(
             f"comp {status.compression_target:.2f} (now {status.compression:.2f})"
             f" GR {status.compression_reduction_db:.1f} dB  lim {status.limiter_reduction_db:.1f} dB"
         ),
+        (
+            f"mood {mood_status.state} ({'manual' if mood_status.manual else 'auto'})"
+            + ("" if mood_status.transition >= 1.0 else f" {mood_status.transition * 100:.0f}%")
+        ),
         f"player {repr(status.state).split('.')[-1]}",
-        "space: pause/play   c: compression   q/esc: quit",
+        "space: pause  c: comp  1/2/3: mood  0: auto  q: quit",
     ]
     if notice:
         lines.insert(0, notice)
@@ -299,6 +321,11 @@ def run(args) -> int:
         return 2
 
     timing = Timing() if args.timing else None
+    # Máquina de estados (010): os humores dão a base; os gestos, o ajuste.
+    mood = MoodMachine(
+        player, [MoodState(name, **values) for name, values in MOOD_STATES.items()], MOOD_NEUTRAL
+    )
+    compression = 0.0  # ajuste da tecla c (0 ou 0,7)
     ctl = HandSpeedController()
     tone_ctl = HandToneController()
     tone_on = not args.no_tone
@@ -348,10 +375,7 @@ def run(args) -> int:
                 pitch = pitch_ctl.update(now, None) if pitch_on else 1.0
                 reverb = reverb_ctl.update(now, None) if reverb_on else 0.0
                 if not device_lost:
-                    player.set_speed(speed)
-                    player.set_tone(tone)
-                    player.set_pitch(pitch)
-                    player.set_reverb(reverb)
+                    send(mood, speed, tone, pitch, reverb, compression)
                 time.sleep(0.03)
                 if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                     break
@@ -411,10 +435,7 @@ def run(args) -> int:
                     log("dispositivo de áudio perdido; parei de enviar comandos")
                 device_lost = True
             if not device_lost:
-                player.set_speed(speed)
-                player.set_tone(tone)
-                player.set_pitch(pitch)
-                player.set_reverb(reverb)
+                send(mood, speed, tone, pitch, reverb, compression)
             s1 = time.perf_counter()
 
             if timing:
@@ -445,6 +466,7 @@ def run(args) -> int:
                 reverb=reverb,
                 reverb_on=reverb_on,
                 status=status,
+                mood_status=mood.status(),
                 notice=notice,
             )
             cv2.imshow(WINDOW, view)
@@ -459,8 +481,16 @@ def run(args) -> int:
                 elif st == moodulator.PlaybackState.Paused:
                     player.play()
             if key == ord("c") and not device_lost:
-                # Tecla c (009): alterna a compressão 0 <-> 0,7.
-                player.set_compression(toggle_compression(player.status().compression_target))
+                # Tecla c (009): alterna a compressão 0 <-> 0,7 (ajuste sobre o humor, 010).
+                compression = toggle_compression(compression)
+            if not device_lost and chr(key) in MOOD_KEYS:
+                # Teclas 1/2/3 (010): força um humor (modo manual).
+                mood.go(MOOD_KEYS[chr(key)])
+                log(f"humor: {mood.state} (manual)")
+            if not device_lost and chr(key) == MOOD_AUTO_KEY:
+                mood.go(MOOD_NEUTRAL)
+                mood.release()
+                log("humor: neutro (automático)")
             if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
     except KeyboardInterrupt:

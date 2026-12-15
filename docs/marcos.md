@@ -20,6 +20,7 @@ Depois do marco 6: recursos extras de mixagem (ver `escopo_mvp.md`).
 | 007 | Pitch shift (`specs/007-pitch-shift`, D-44): `set_pitch(ratio)` 0,5..2,0, reamostrador próprio, velocidade vence no conflito, Python e demo (pinça) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok; pendente: demo ao vivo no Fedora com calibração da pinça (T034) |
 | 008 | Reverb (`specs/008-reverb`, D-45): `set_reverb(0..1)`, FDN própria, cauda (pausa congela, seek apaga, fim soa até sumir), Python e demo (segunda mão) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok (T031); pendente: demo ao vivo no Fedora com duas mãos (T033) |
 | 009 | Limitador e compressor (`specs/009-limiter-compressor`, D-46): limitador sempre ligado (lookahead 2 ms, teto `min(1, max_volume)`), `set_compression(0..1)`, Python e tecla `c` na demo | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok (T028); pendente: demo ao vivo no Fedora (T030) |
+| 010 | Máquina de estados de humor (`specs/010-mood-state-machine`, D-16/D-47): `moodulator.mood` em Python puro (pacote misto), estimativas com histerese, transições suaves, base + ajuste, `go`/`release`; teclas 1/2/3/0 na demo | **Implementado** (2026-12-15; testes e exemplo ok no WSL); escuta ok (T027); pendente: demo ao vivo no Fedora (T029) |
 
 ## Marco 2
 

@@ -23,13 +23,16 @@ moodulator/
 │   └── decoder.rs    # interno: symphonia, arquivo -> samples
 ├── examples/         # demos; o main só chama a lib
 ├── moodulator-py/    # binding Python (marco 4, D-35): crate próprio no mesmo workspace
-│   ├── src/lib.rs    # PyO3: Player, PlayerOptions, Status, PlaybackState, exceções
-│   ├── moodulator.pyi
+│   ├── src/lib.rs    # PyO3: módulo nativo moodulator._core (Player, PlayerOptions, Status, PlaybackState, exceções, faixas)
+│   ├── python/moodulator/  # pacote misto (010/D-47)
+│   │   ├── __init__.py     # reexporta _core: `import moodulator` igual
+│   │   ├── _core.pyi, py.typed
+│   │   └── mood.py         # máquina de estados de humor em Python puro (010, D-16)
 │   ├── examples/ e tests/ (pytest)
-│   └── pyproject.toml  # maturin; módulo Python "moodulator"
+│   └── pyproject.toml  # maturin; module-name "moodulator._core", python-source "python"
 ├── demo/             # demo do marco 5 (D-40, D-41): mão -> velocidade; deps próprias, fora da lib
-│   ├── control.py    # lógica pura (eixos das mãos, One Euro, papéis das mãos, tecla de compressão), testada em tests/
-│   ├── hand_speed.py # câmera/vídeo -> MediaPipe -> control -> Player.set_speed; janela e teclas
+│   ├── control.py    # lógica pura (eixos das mãos, One Euro, papéis das mãos, teclas de compressão e humor), testada em tests/
+│   ├── hand_speed.py # câmera/vídeo -> MediaPipe -> control -> MoodMachine (gestos = ajustes) -> Player; janela e teclas
 │   └── get_model.sh  # baixa o modelo de mão (models/, fora do git)
 └── docs/
 ```

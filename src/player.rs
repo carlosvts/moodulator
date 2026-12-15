@@ -25,6 +25,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+/// Faixa de `set_speed` (razão; 1.0 = original). Exportada para o binding (010).
+pub const SPEED_MIN: f32 = Speed::MIN;
+/// Ver [`SPEED_MIN`].
+pub const SPEED_MAX: f32 = Speed::MAX;
+
 /// Teto absoluto de volume (+12 dB), D-19.
 const ABSOLUTE_MAX_VOLUME: f32 = 4.0;
 /// Quanto a thread de áudio espera o fade-out do stop antes de fechar o stream à força.

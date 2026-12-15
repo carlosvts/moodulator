@@ -427,3 +427,48 @@ def test_toggle_compression():
     assert control.toggle_compression(0.3) == 0.0  # qualquer valor ligado desliga
     on = control.toggle_compression(0.0)
     assert control.toggle_compression(on) == 0.0
+
+
+# --- Humores por tecla (spec 010) ---------------------------------------------
+
+
+def test_mood_states_are_valid_and_neutral_keeps_todays_sound():
+    from moodulator.mood import MoodMachine, MoodState
+
+    states = [MoodState(name, **values) for name, values in control.MOOD_STATES.items()]
+    assert set(control.MOOD_KEYS.values()) == set(control.MOOD_STATES)
+    assert control.MOOD_AUTO_KEY not in control.MOOD_KEYS
+
+    class Status:  # player recém-aberto pela demo
+        max_volume = 0.8
+        speed_target = 1.0
+        volume_target = 1.0
+        tone_target = 0.0
+        resonance = 1.0
+        pitch_target = 1.0
+        reverb_target = 0.0
+        compression_target = 0.0
+
+    class Player:
+        def __init__(self):
+            self.sent = {}
+
+        def status(self):
+            return Status()
+
+        def __getattr__(self, name):
+            return lambda v: self.sent.__setitem__(name[4:], v)
+
+    player = Player()
+    t = [0.0]
+    mood = MoodMachine(player, states, control.MOOD_NEUTRAL, clock=lambda: t[0])
+    # No neutro, gestos -> exatamente os valores que a demo mandava antes do 010.
+    for speed, tone, pitch, reverb, comp in [(1.4, -0.5, 0.8, 0.3, 0.7), (0.6, 0.9, 1.5, 0.0, 0.0)]:
+        t[0] += 1 / 30
+        for p, v in (("speed", speed), ("tone", tone), ("pitch", pitch), ("reverb", reverb),
+                     ("compression", comp)):
+            mood.adjust(p, v)
+        mood.update()
+        assert player.sent == pytest.approx(
+            {"speed": speed, "tone": tone, "pitch": pitch, "reverb": reverb, "compression": comp}
+        )

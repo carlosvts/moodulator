@@ -516,10 +516,24 @@ impl Player {
 // Módulo
 // ---------------------------------------------------------------------------
 
-/// moodulator: modulação de áudio em tempo real (velocidade/BPM, volume, transporte).
-#[pymodule(name = "moodulator")]
+/// Módulo nativo do moodulator. Quem usa importa `moodulator` (o pacote
+/// Python reexporta tudo daqui, spec 010 / D-47).
+#[pymodule(name = "_core")]
 fn moodulator_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
+    // Faixas dos controles (010): fonte única para quem valida no Python.
+    m.add("SPEED_MIN", core::SPEED_MIN)?;
+    m.add("SPEED_MAX", core::SPEED_MAX)?;
+    m.add("TONE_MIN", core::TONE_MIN)?;
+    m.add("TONE_MAX", core::TONE_MAX)?;
+    m.add("RESONANCE_MIN", core::RESONANCE_MIN)?;
+    m.add("RESONANCE_MAX", core::RESONANCE_MAX)?;
+    m.add("PITCH_MIN", core::PITCH_MIN)?;
+    m.add("PITCH_MAX", core::PITCH_MAX)?;
+    m.add("REVERB_MIN", core::REVERB_MIN)?;
+    m.add("REVERB_MAX", core::REVERB_MAX)?;
+    m.add("COMPRESSION_MIN", core::COMPRESSION_MIN)?;
+    m.add("COMPRESSION_MAX", core::COMPRESSION_MAX)?;
     m.add_class::<Player>()?;
     m.add_class::<PlayerOptions>()?;
     m.add_class::<Status>()?;

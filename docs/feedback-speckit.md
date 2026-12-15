@@ -44,3 +44,8 @@ Observações coletadas ao usar o `speckit-hri` no moodulator.
 
 - Uma decisão do plano (tirar o clamp do reverb) quebrou uma garantia de outra feature (SC-003 do 008: pico ≤ teto de volume), e isso só apareceu ao rodar os testes do 008. O plano poderia ter um passo "garantias de features anteriores que esta mudança toca" (checar SC/SAFE das specs vizinhas), não só a constituição.
 - Ajustar uma decisão no meio da implementação (teto `min(1, max_volume)`) exigiu editar spec, research, data-model, contrato e plano à mão; o kit não tem um fluxo leve de "emenda" registrada.
+
+## 2026-12-15 — 010 (máquina de estados)
+
+- O template de tasks assume que tudo vira código numa linguagem só; aqui a feature é Python dentro de um pacote Rust, e a primeira tarefa (layout misto do maturin) é pré-requisito de todas as outras. Funcionou bem como "Setup", mas o template não sugere uma checagem de "nada quebrou" depois de mexer no empacotamento (fiz à mão: pytest + wheel num venv novo).
+- Critério de tempo "pior caso ≤ 1 ms" em Python no WSL é sensível a preempção do sistema; a spec poderia dizer como medir (ex.: menor de N execuções por quadro, ou p99) para não depender de interpretação na implementação.

@@ -1,6 +1,7 @@
 """Lógica de controle da demo: altura da mão -> velocidade da música;
 posição horizontal -> timbre (spec 006); pinça polegar-indicador -> tom (spec 007);
-altura da segunda mão -> reverb (spec 008); tecla c -> compressão (spec 009).
+altura da segunda mão -> reverb (spec 008); tecla c -> compressão (spec 009);
+teclas 1/2/3/0 -> humores da máquina de estados (spec 010).
 
 Tudo aqui é puro (sem câmera, sem áudio, sem relógio próprio): recebe números
 e devolve números. Por isso dá para testar com pytest e repetir o mesmo
@@ -392,3 +393,22 @@ COMPRESSION_ON = 0.7
 def toggle_compression(current: float) -> float:
     """Tecla c: desligada -> COMPRESSION_ON; qualquer valor > 0 -> 0."""
     return 0.0 if current > 0.0 else COMPRESSION_ON
+
+
+# --- Humores por tecla (spec 010) -----------------------------------------------
+
+#: Nome do estado neutro da demo (sem valores: o som da abertura).
+MOOD_NEUTRAL = "neutro"
+
+#: Humores da demo (D-47), moderados (AUD-006). Viram moodulator.mood.MoodState.
+#: Os gestos continuam agindo em cima, como ajustes (velocidade e tom
+#: multiplicam; timbre, reverb e compressão somam).
+MOOD_STATES = {
+    "calmo": {"speed": 0.85, "tone": -0.3, "reverb": 0.5},
+    "alegre": {"speed": 1.1, "pitch": 2 ** (2 / 12), "tone": 0.2},
+    "agitado": {"speed": 1.25, "tone": 0.4, "compression": 0.7},
+}
+
+#: Tecla -> humor forçado; a tecla 0 volta ao neutro e ao modo automático.
+MOOD_KEYS = {"1": "calmo", "2": "alegre", "3": "agitado"}
+MOOD_AUTO_KEY = "0"
