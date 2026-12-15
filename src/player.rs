@@ -1,5 +1,5 @@
 // src/player.rs
-//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter; tom: specs/007-pitch-shift.
+//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter; tom: specs/007-pitch-shift; reverb: specs/008-reverb.
 //! Decisões: D-16 a D-26. Contrato: specs/002-control-api/contracts/rust-api.md.
 //!
 //! Nada aqui bloqueia, exceto `open` (decodifica o arquivo) e `wait`.
@@ -11,6 +11,7 @@ use crate::error::MoodError;
 pub use crate::filter::{RESONANCE_MAX, RESONANCE_MIN, TONE_MAX, TONE_MIN};
 use crate::resample::effective_target;
 pub use crate::resample::{PITCH_MAX, PITCH_MIN};
+pub use crate::reverb::{REVERB_MAX, REVERB_MIN};
 use crate::stretch::{Speed, Wsola};
 use cpal::{
     ErrorKind,
@@ -90,6 +91,8 @@ pub struct PlayerOptions {
     pub resonance: f32,
     /// Tom inicial como razão de frequência, `PITCH_MIN..=PITCH_MAX` (0,5..2). 1.0 = original (007).
     pub pitch: f32,
+    /// Reverb inicial, `REVERB_MIN..=REVERB_MAX` (0..1). 0 = seco (008).
+    pub reverb: f32,
 }
 
 impl Default for PlayerOptions {
@@ -102,6 +105,7 @@ impl Default for PlayerOptions {
             tone: 0.0,
             resonance: RESONANCE_MIN,
             pitch: 1.0,
+            reverb: 0.0,
         }
     }
 }
@@ -156,6 +160,12 @@ pub struct Status {
     pub pitch: f32,
     /// Pedidos de tom limitados ou ignorados.
     pub pitch_clamps: u64,
+    /// Reverb pedido (já limitado à faixa).
+    pub reverb_target: f32,
+    /// Reverb efetivo (com rampa).
+    pub reverb: f32,
+    /// Pedidos de reverb limitados ou ignorados.
+    pub reverb_clamps: u64,
 }
 
 /// Uma música aberta e seu controle. `Send + Sync`: pode ser usado de qualquer thread.
@@ -191,6 +201,8 @@ impl Player {
         shared.pitch_target.store(options.pitch);
         // O status mostra os valores iniciais já antes do primeiro callback.
         shared.tone_now.store(options.tone);
+        shared.reverb_target.store(options.reverb);
+        shared.reverb_now.store(options.reverb);
         shared
             .pitch_now
             .store(effective_target(options.pitch, shared.speed.get()));
@@ -371,6 +383,27 @@ impl Player {
         }
     }
 
+    /// Reverb, 0.0..=1.0: 0 = seco (som original); 1 = sala grande e bem
+    /// molhada (cauda de ~3,5 s). Tamanho da sala e mistura sobem juntos;
+    /// rampa de 200 ms; o nível é compensado e nunca passa do teto.
+    /// Pausa congela a cauda; seek/rewind a apagam; no loop ela passa por cima
+    /// do recomeço; no fim da música ela soa até sumir antes de `Finished` (D-45).
+    /// Fora da faixa: limita e avisa uma vez. NaN/infinito: ignora e avisa.
+    pub fn set_reverb(&self, amount: f32) {
+        if self.ignore_if_terminal() {
+            return;
+        }
+        if let Some(v) = limited(
+            &self.shared.reverb_limit,
+            "reverb",
+            amount as f64,
+            REVERB_MIN as f64,
+            REVERB_MAX as f64,
+        ) {
+            self.shared.reverb_target.store(v as f32);
+        }
+    }
+
     /// Liga ou desliga o loop.
     pub fn set_looping(&self, looping: bool) {
         if self.ignore_if_terminal() {
@@ -428,6 +461,9 @@ impl Player {
             pitch_target: s.pitch_target.load(),
             pitch: s.pitch_now.load(),
             pitch_clamps: s.pitch_limit.count(),
+            reverb_target: s.reverb_target.load(),
+            reverb: s.reverb_now.load(),
+            reverb_clamps: s.reverb_limit.count(),
         }
     }
 
@@ -483,6 +519,12 @@ fn validate(options: &PlayerOptions) -> Result<(), MoodError> {
     if !q.is_finite() || !(RESONANCE_MIN..=RESONANCE_MAX).contains(&q) {
         return Err(MoodError::InvalidOption(format!(
             "resonance must be in {RESONANCE_MIN:.3}..={RESONANCE_MAX:.1}, got {q}"
+        )));
+    }
+    let r = options.reverb;
+    if !r.is_finite() || !(REVERB_MIN..=REVERB_MAX).contains(&r) {
+        return Err(MoodError::InvalidOption(format!(
+            "reverb must be in {REVERB_MIN:.1}..={REVERB_MAX:.1}, got {r}"
         )));
     }
     let p = options.pitch;
@@ -701,6 +743,18 @@ mod tests {
             },
             PlayerOptions {
                 pitch: f32::NAN,
+                ..Default::default()
+            },
+            PlayerOptions {
+                reverb: 1.5,
+                ..Default::default()
+            },
+            PlayerOptions {
+                reverb: -0.1,
+                ..Default::default()
+            },
+            PlayerOptions {
+                reverb: f32::NAN,
                 ..Default::default()
             },
         ];

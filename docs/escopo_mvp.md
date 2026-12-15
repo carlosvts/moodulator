@@ -19,7 +19,9 @@
 Escolhida primeiro: **filtro de timbre** (`specs/006-...`). As demais ficam aqui até o Carlos escolher:
 
 - Detecção automática de BPM (para `set_bpm` sem informar o BPM original).
-- Pitch shift (mudar o tom sem mudar a velocidade): **em andamento**, `specs/007-pitch-shift` (D-44).
+- Pitch shift (mudar o tom sem mudar a velocidade): **feito**, `specs/007-pitch-shift` (D-44).
+- Reverb (um botão, segunda mão na demo): **feito**, `specs/008-reverb` (D-45).
+- Limitador sempre ligado + compressão opcional: **próxima**, `specs/009-...` (D-45); substitui o clamp da soma seco+molhado do reverb.
 - Múltiplas faixas / stems, crossfade entre músicas.
 - Helper de máquina de estados em Python (D-16): estados → parâmetros, com transições suaves e histerese. **Por último** (Carlos, 2026-12-15).
 - Nó ROS 2 expondo o player (tópicos/serviços).

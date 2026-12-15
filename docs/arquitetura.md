@@ -15,7 +15,8 @@ moodulator/
 │   ├── engine.rs     # interno: Shared (atomics) + Engine (lógica do callback, testável)
 │   ├── stretch.rs    # interno: WSOLA (time-stretch, seek, loop) + Speed
 │   ├── filter.rs     # interno: filtro de timbre (SVF TPT, 006/D-43)
-│   ├── resample.rs   # interno: pitch shift (sinc/Kaiser, 007/D-44): WSOLA (v ÷ tom) → reamostrador (× tom) → filtro → volume
+│   ├── resample.rs   # interno: pitch shift (sinc/Kaiser, 007/D-44): WSOLA (v ÷ tom) → reamostrador (× tom)
+│   ├── reverb.rs     # interno: reverb FDN 8 linhas (008/D-45). Cadeia: WSOLA → reamostrador → filtro → reverb → volume
 │   └── decoder.rs    # interno: symphonia, arquivo -> samples
 ├── examples/         # demos; o main só chama a lib
 ├── moodulator-py/    # binding Python (marco 4, D-35): crate próprio no mesmo workspace

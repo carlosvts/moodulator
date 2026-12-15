@@ -30,6 +30,9 @@ STATUS_FIELDS = {
     "pitch_target": float,
     "pitch": float,
     "pitch_clamps": int,
+    "reverb_target": float,
+    "reverb": float,
+    "reverb_clamps": int,
 }
 
 

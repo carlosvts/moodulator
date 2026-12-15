@@ -1,4 +1,4 @@
-# Demo: a altura da mão controla a velocidade da música (marco 5); a posição horizontal, o timbre (006); a pinça, o tom (007)
+# Demo: a altura da mão controla a velocidade da música (marco 5); a posição horizontal, o timbre (006); a pinça, o tom (007); a segunda mão, o reverb (008)
 
 Levante a mão e a música acelera (até 2×); abaixe e ela desacelera (até 0,5×); com a mão no meio, toca normal. O tom não muda. Sem mão no quadro, a velocidade volta sozinha ao normal em ~2,5 s.
 
@@ -49,6 +49,7 @@ python demo/hand_speed.py --music musics/i-wish-you-love.mp3 --video demo/videos
 | `--loop-video` | recomeça o vídeo no fim (senão a demo termina) |
 | `--no-tone` | desliga o eixo horizontal: o timbre fica no original (só velocidade, como no marco 5) |
 | `--no-pitch` | desliga a pinça: o tom fica no original |
+| `--no-reverb` | desliga a segunda mão: o reverb fica em 0 (seco) |
 | `--timing` | ao sair, mostra quanto tempo cada etapa levou e a latência estimada mão → som |
 
 Em sessões Wayland (ex.: Fedora) a demo usa o Qt pelo XWayland (`QT_QPA_PLATFORM=xcb`, padrão da demo), porque o OpenCV do pip não traz o plugin `wayland`. Se a janela ainda não abrir, faltam bibliotecas do X: `sudo dnf install xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil libxkbcommon-x11`.
@@ -64,7 +65,8 @@ Grave uns 20 s de alguém subindo e descendo a mão devagar e depressa, e tirand
 - `control.py`: a lógica, sem câmera nem som (testada em `demo/tests/`). Altura do centro da palma → filtro One Euro (tira o tremor sem atrasar o movimento) → limite de 3 alturas/s (nada de saltos) → velocidade `2 ** (2h − 1)`.
 - Timbre (006): posição horizontal da palma como a pessoa vê na janela (mão à esquerda = esquerda) → mesmo filtro, mesmo limite e mesma volta ao neutro → timbre de -1 (abafado) a +1 (brilhante). Ressonância fixa em 1,0 (moderada). Sem mão, velocidade e timbre voltam juntos.
 - Tom (007): abertura da pinça = distância entre as pontas do polegar e do indicador ÷ tamanho da palma (não depende da distância à câmera) → mesmo filtro, limite e volta ao neutro → de -12 a +12 semitons (fechada = uma oitava abaixo, meio aberta = original, bem aberta = uma oitava acima), com zona morta de ±1 semitom em volta do original. Os limites da abertura (0,15 e 1,05) ainda vão ser calibrados ao vivo.
-- `hand_speed.py`: lê a câmera, detecta a mão com o MediaPipe, chama `player.set_speed(...)`, `set_tone(...)` e `set_pitch(...)` a cada quadro e desenha a janela.
+- Reverb (008): a demo detecta até duas mãos. A primeira que aparece é a principal ("1" na janela: velocidade, timbre e tom); a outra é a segunda ("2"): a altura dela vai de seco (embaixo) a salão grande (em cima). Os papéis seguem a posição de cada mão, então cruzar as mãos não troca os papéis; a segunda nunca vira principal. Sem a segunda mão, o reverb volta a 0 em ~2,5 s.
+- `hand_speed.py`: lê a câmera, detecta a mão com o MediaPipe, chama `player.set_speed(...)`, `set_tone(...)`, `set_pitch(...)` e `set_reverb(...)` a cada quadro e desenha a janela.
 
 ```sh
 pytest demo/tests

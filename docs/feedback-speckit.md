@@ -34,3 +34,8 @@ Observações coletadas ao usar o `speckit-hri` no moodulator.
 - No 007, uma decisão técnica do plano mudou na implementação: o reamostrador ficou **sem atraso** (lê adiantado da fonte), em vez do atraso fixo de 33 amostras do plano. O `/speckit-implement` não tem passo para "desvio do plano"; registrei à mão no research, plan, spec e tasks. Um campo "Desvios" no quickstart/resultado, ou uma regra no implement, ajudaria.
 - Metas de desempenho (SC-007) definidas na spec antes de se conhecer o custo real da técnica (o time-stretch dobra o trabalho com tom alto). Foi preciso revisar o SC no plano com o OK do Carlos. O kit poderia sugerir marcar metas de CPU como "a confirmar no plano".
 - O SC-007 só ficou confiável com um A/B intercalado contra o commit anterior (worktree temporário): números absolutos variam ±10 % entre execuções no WSL. Vale o kit recomendar A/B para metas de "+X % de custo".
+
+## 2026-12-15 — 008 (reverb)
+
+- Duas decisões de UX surgiram só no plano (o que fazer com a cauda no fim e no loop). A spec tinha "definir comportamento" para pausa/seek, mas não para fim/loop; o loop acabou exigindo um ajuste na spec durante o plano (apagar a cauda ali seria um corte). O template de spec de áudio poderia listar os eventos de transporte (pausa, seek, loop, fim, stop) como checklist para efeitos com memória.
+- Testes de "sem saltos" com limite baseado no sinal de entrada não servem para efeitos que acrescentam agudos (reverb): o limite precisa vir do próprio efeito fora do evento testado. Vale uma nota no kit/hri-audio.

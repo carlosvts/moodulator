@@ -171,6 +171,14 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Demo: **pinça polegar–indicador** controla o tom (altura = velocidade e horizontal = timbre continuam).
 - Plano (`specs/007-pitch-shift/research.md`): **reamostrador próprio** (sinc janelado com Kaiser, `src/resample.rs`), sem crate — `rubato` avaliada e descartada para não ficar preso a ela; tom 1,0 por caminho direto (som original, bit a bit, sem atraso) com crossfade de 10 ms; API **`set_pitch(ratio)`**, `PlayerOptions.pitch`, `Status.pitch_target/pitch/pitch_clamps`, `PITCH_MIN/MAX`.
 
+### D-45 — Próximas features: reverb e limitador (2026-12-15)
+- Ordem pós-007: **reverb** (`specs/008-...`) → **limitador/compressor** (`specs/009-...`) → máquina de estados (D-16) por último. Duas specs separadas, como 006/007.
+- Reverb: **um botão `set_reverb(0..1)`** (0 = seco; 1 = sala grande e molhada; tamanho e mistura andam juntos).
+- Limitador: **sempre ligado** no fim da cadeia, transparente, protegendo o teto de volume; **compressão opcional** ajustável pelo usuário (ex.: `set_compression(0..1)`, nome a confirmar no plano do 009).
+- Demo: o reverb é controlado pela **altura da segunda mão** (embaixo = seco, em cima = sala grande); **sem a segunda mão, sem reverb** (volta a 0), mesmo com a mão principal no quadro.
+- Cauda do reverb: **pausa congela** (some com o fade e continua ao retomar), **seek apaga** (trecho novo começa limpo), **fim da música deixa a cauda soar até sumir** antes de `Finished`; no loop a cauda passa por cima do recomeço.
+- Plano do 008 (`specs/008-reverb/research.md`): **FDN de 8 linhas** com matriz Householder, escrita à mão em `src/reverb.rs` (sem crate); Freeverb e placa de Dattorro avaliados e descartados.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

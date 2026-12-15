@@ -344,3 +344,75 @@ def test_pinch_rate_is_limited():
     ctl.update(0.0, 0.5)
     ctl.update(1 / 30, 1.0)  # pinça abre de uma vez
     assert ctl.axis <= 0.5 + control.SmoothedAxis.MAX_RATE / 30 + 1e-9
+
+
+# --- Reverb pela segunda mão (spec 008) ----------------------------------------
+
+
+def test_roles_one_then_two_hands():
+    r = control.HandRoles()
+    assert r.update([(0.3, 0.5)]) == (0, None)  # uma mão: principal
+    assert r.update([(0.7, 0.4), (0.31, 0.5)]) == (1, 0)  # ordem trocada: segue a posição
+    assert r.update([(0.32, 0.5), (0.69, 0.4)]) == (0, 1)
+
+
+def test_roles_crossing_in_small_steps_keeps_roles():
+    r = control.HandRoles()
+    a, b = 0.2, 0.8
+    r.update([(a, 0.5), (b, 0.5)])
+    # Mãos se aproximam e se cruzam em passos pequenos, em alturas diferentes.
+    for k in range(40):
+        a += 0.015
+        b -= 0.015
+        main_i, second_i = r.update([(b, 0.3), (a, 0.6)])
+        assert (main_i, second_i) == (1, 0)
+
+
+def test_roles_no_promotion_and_third_hand_ignored():
+    r = control.HandRoles()
+    r.update([(0.3, 0.5), (0.7, 0.5)])
+    # A principal some: a que ficou continua segunda.
+    assert r.update([(0.7, 0.5)]) == (None, 0)
+    # Uma mão nova aparece: vira principal; a segunda segue a mesma.
+    assert r.update([(0.71, 0.5), (0.2, 0.5)]) == (1, 0)
+    # Terceira mão com os dois papéis ocupados: ignorada.
+    assert r.update([(0.72, 0.5), (0.21, 0.5), (0.5, 0.1)]) == (1, 0)
+    # Nenhuma mão: tudo some.
+    assert r.update([]) == (None, None)
+    assert r.update([(0.5, 0.5)]) == (0, None)
+
+
+def test_height_to_reverb():
+    assert control.height_to_reverb(0.0) == 0.0
+    assert control.height_to_reverb(1.0) == 1.0
+    assert control.height_to_reverb(1.7) == 1.0
+    assert control.height_to_reverb(float("nan")) == 0.0
+
+
+def test_reverb_returns_to_zero_without_second_hand():
+    ctl = control.HandReverbController()
+    t = 0.0
+    for _ in range(60):
+        ctl.update(t, 1.0)
+        t += 1 / 30
+    assert ctl.update(t, 1.0) == pytest.approx(1.0, abs=0.05)
+    lost = t
+    while t < lost + control.SmoothedAxis.HOLD_S + control.SmoothedAxis.RETURN_S + 0.1:
+        t += 1 / 30
+        r = ctl.update(t, None)
+    assert r == 0.0
+
+
+def test_reverb_jitter_is_small():
+    ctl = control.HandReverbController()
+    rng = random.Random(3)
+    t = 0.0
+    for _ in range(60):
+        ctl.update(t, 0.5)
+        t += 1 / 30
+    vals = []
+    for _ in range(300):
+        vals.append(ctl.update(t, 0.5 + rng.uniform(-0.02, 0.02)))
+        t += 1 / 30
+    # Mesmo critério do timbre (±0,05 em -1..1 = ±0,025 em 0..1).
+    assert max(abs(v - 0.5) for v in vals) <= 0.025

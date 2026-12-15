@@ -1,5 +1,6 @@
 """Lógica de controle da demo: altura da mão -> velocidade da música;
-posição horizontal -> timbre (spec 006); pinça polegar-indicador -> tom (spec 007).
+posição horizontal -> timbre (spec 006); pinça polegar-indicador -> tom (spec 007);
+altura da segunda mão -> reverb (spec 008).
 
 Tudo aqui é puro (sem câmera, sem áudio, sem relógio próprio): recebe números
 e devolve números. Por isso dá para testar com pytest e repetir o mesmo
@@ -280,3 +281,103 @@ class HandPitchController:
 
     def update(self, t: float, v: float | None) -> float:
         return axis_to_pitch(self._axis.update(t, v))
+
+
+# --- Reverb pela segunda mão (spec 008) ----------------------------------------
+
+
+def _d2(a, b) -> float:
+    return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
+
+
+class HandRoles:
+    """Decide qual mão detectada é a principal e qual é a segunda, quadro a quadro.
+
+    Papéis por continuidade: cada mão fica com o papel cuja última posição está
+    mais perto (o rótulo esquerda/direita do MediaPipe inverte com o espelho e
+    erra com a mão de lado). Regras (research do 008):
+    - sem papel ativo, a primeira mão vira a principal;
+    - a segunda só existe quando há principal;
+    - a segunda nunca é promovida: se a principal some, a segunda continua segunda
+      e uma mão nova vira a principal;
+    - com os dois papéis ocupados, uma terceira mão é ignorada;
+    - papel sem mão no quadro some (a suavização dos eixos cuida da volta).
+    """
+
+    def __init__(self):
+        self.main: tuple[float, float] | None = None
+        self.second: tuple[float, float] | None = None
+
+    def update(self, centers) -> tuple[int | None, int | None]:
+        """centers: centros das palmas detectadas. Devolve (índice da principal,
+        índice da segunda), cada um ou None."""
+        centers = list(centers)
+        main_i = second_i = None
+        free = list(range(len(centers)))
+
+        if self.main is not None and self.second is not None and len(centers) >= 2:
+            # Os dois papéis e pelo menos duas mãos: o par de menor distância total.
+            best = None
+            for i in free:
+                for j in free:
+                    if i == j:
+                        continue
+                    cost = _d2(centers[i], self.main) + _d2(centers[j], self.second)
+                    if best is None or cost < best[0]:
+                        best = (cost, i, j)
+            _, main_i, second_i = best
+        else:
+            if self.main is not None and self.second is not None:
+                # Uma mão só: fica com o papel mais perto; o outro some.
+                i = free[0] if free else None
+                if i is not None:
+                    if _d2(centers[i], self.main) <= _d2(centers[i], self.second):
+                        main_i = i
+                    else:
+                        second_i = i
+            elif self.main is not None:
+                if free:
+                    main_i = min(free, key=lambda i: _d2(centers[i], self.main))
+            elif self.second is not None:
+                if free:
+                    second_i = min(free, key=lambda i: _d2(centers[i], self.second))
+            rest = [i for i in free if i not in (main_i, second_i)]
+            if main_i is None and rest:
+                main_i = rest.pop(0)
+            if second_i is None and main_i is not None and rest and self.second is None:
+                second_i = rest.pop(0)
+
+        self.main = centers[main_i] if main_i is not None else None
+        self.second = centers[second_i] if second_i is not None else None
+        return main_i, second_i
+
+
+def height_to_reverb(h: float) -> float:
+    """Altura (0 embaixo .. 1 em cima, já com margem) -> reverb 0..1. NaN -> 0."""
+    if math.isnan(h):
+        return 0.0
+    return _clip01(h)
+
+
+class HandReverbController:
+    """Altura da segunda mão (0..1, ou None sem segunda mão) + instante -> reverb.
+
+    Mesma suavização, limite de variação e espera dos outros eixos, mas o neutro
+    é 0: sem segunda mão, o reverb volta a 0 (D-45).
+    """
+
+    NEUTRAL = 0.0
+
+    def __init__(self, filt: OneEuroFilter | None = None):
+        self._axis = SmoothedAxis(self.NEUTRAL, filt)
+
+    @property
+    def height(self) -> float:
+        return self._axis.value
+
+    @property
+    def visible(self) -> bool:
+        return self._axis.visible
+
+    def update(self, t: float, h: float | None) -> float:
+        return height_to_reverb(self._axis.update(t, h))

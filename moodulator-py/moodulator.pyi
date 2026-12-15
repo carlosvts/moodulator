@@ -38,6 +38,8 @@ class PlayerOptions:
     """Ressonância inicial (Q), 0.707..=4.0. Padrão 0.7071 (sem realce)."""
     pitch: float
     """Tom inicial (razão de frequência), 0.5..=2.0. Padrão 1.0 (original)."""
+    reverb: float
+    """Reverb inicial, 0.0..=1.0. Padrão 0.0 (seco)."""
 
     def __init__(
         self,
@@ -49,6 +51,7 @@ class PlayerOptions:
         tone: float = 0.0,
         resonance: float = 0.7071067811865476,
         pitch: float = 1.0,
+        reverb: float = 0.0,
     ) -> None: ...
 
 @final
@@ -108,6 +111,13 @@ class Status:
         """Tom efetivo (com rampa e com a regra de conflito: a velocidade vence)."""
     @property
     def pitch_clamps(self) -> int: ...
+    @property
+    def reverb_target(self) -> float: ...
+    @property
+    def reverb(self) -> float:
+        """Reverb efetivo (com rampa)."""
+    @property
+    def reverb_clamps(self) -> int: ...
 
 @final
 class Player:
@@ -152,6 +162,12 @@ class Player:
 
         1.0 = original; 2.0 = uma oitava acima; semitons: 2 ** (st / 12).
         Se velocidade / tom sair de 0.25..=4.0, a velocidade vence (status().pitch).
+        """
+    def set_reverb(self, amount: float) -> None:
+        """Reverb, 0.0..=1.0 (0 = seco; 1 = sala grande), rampa de ~200 ms.
+
+        Pausa congela a cauda; seek a apaga; no fim da música ela soa até sumir
+        antes de Finished (wait() pode demorar alguns segundos a mais).
         """
     def set_looping(self, looping: bool) -> None:
         """Liga ou desliga o loop."""

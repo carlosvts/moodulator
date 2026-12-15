@@ -9,6 +9,7 @@
 use crate::filter::{RESONANCE_MIN, Ramp, ToneFilter};
 use crate::player::PlaybackState;
 use crate::resample::{Resampler, effective_target};
+use crate::reverb::Reverb;
 use crate::stretch::{Speed, Wsola};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -149,6 +150,8 @@ pub(crate) struct Shared {
     pub(crate) resonance_target: AtomicF32,
     /// Tom pedido, 0,5..2 (007).
     pub(crate) pitch_target: AtomicF32,
+    /// Reverb pedido, 0..1 (008).
+    pub(crate) reverb_target: AtomicF32,
     pub(crate) looping: AtomicBool,
     /// Segundos; NaN = nenhum seek pendente.
     pub(crate) seek_request: AtomicF64,
@@ -161,6 +164,8 @@ pub(crate) struct Shared {
     pub(crate) tone_now: AtomicF32,
     /// Tom efetivo (rampa + regra de conflito).
     pub(crate) pitch_now: AtomicF32,
+    /// Reverb efetivo (com rampa).
+    pub(crate) reverb_now: AtomicF32,
     pub(crate) buffer_frames: AtomicU32,
     /// ms; NaN = desconhecido.
     pub(crate) latency_ms: AtomicF32,
@@ -181,6 +186,7 @@ pub(crate) struct Shared {
     pub(crate) pitch_limit: LimitTracker,
     /// Tom impossível com a velocidade pedida (só aviso, D-44).
     pub(crate) pitch_conflict: LimitTracker,
+    pub(crate) reverb_limit: LimitTracker,
     pub(crate) terminal_warned: AtomicBool,
 
     // Fim da reprodução (thread de áudio -> wait()). O callback nunca usa.
@@ -210,6 +216,7 @@ impl Shared {
             tone_target: AtomicF32::new(0.0),
             resonance_target: AtomicF32::new(RESONANCE_MIN),
             pitch_target: AtomicF32::new(1.0),
+            reverb_target: AtomicF32::new(0.0),
             looping: AtomicBool::new(looping),
             seek_request: AtomicF64::new(f64::NAN),
             state: AtomicU8::new(PlaybackState::Paused.to_u8()),
@@ -218,6 +225,7 @@ impl Shared {
             volume_now: AtomicF32::new(volume),
             tone_now: AtomicF32::new(0.0),
             pitch_now: AtomicF32::new(1.0),
+            reverb_now: AtomicF32::new(0.0),
             buffer_frames: AtomicU32::new(0),
             latency_ms: AtomicF32::new(f32::NAN),
             stream_errors: AtomicU64::new(0),
@@ -230,6 +238,7 @@ impl Shared {
             resonance_limit: LimitTracker::new(),
             pitch_limit: LimitTracker::new(),
             pitch_conflict: LimitTracker::new(),
+            reverb_limit: LimitTracker::new(),
             terminal_warned: AtomicBool::new(false),
             done: Mutex::new(false),
             done_cv: Condvar::new(),
@@ -263,6 +272,11 @@ pub(crate) struct Engine {
     tone: ToneFilter,
     /// Pitch shift: lê o WSOLA `tom` vezes mais rápido (007).
     resampler: Resampler,
+    /// Reverb (008): depois do timbre, antes do volume.
+    reverb: Reverb,
+    /// Fim da música com reverb: frames que ainda faltam para a cauda sumir
+    /// (None = não está drenando).
+    drain_left: Option<u64>,
     /// Seek esperando o fade-out terminar (em frames).
     pending_seek: Option<usize>,
 }
@@ -279,6 +293,11 @@ impl Engine {
         );
         let pitch = effective_target(shared.pitch_target.load(), shared.speed.get());
         let resampler = Resampler::new(shared.sample_rate, channels.max(1), pitch);
+        let reverb = Reverb::new(
+            shared.sample_rate,
+            channels.max(1),
+            shared.reverb_target.load(),
+        );
         Self {
             shared,
             wsola,
@@ -289,6 +308,8 @@ impl Engine {
             volume,
             tone,
             resampler,
+            reverb,
+            drain_left: None,
             pending_seek: None,
         }
     }
@@ -326,6 +347,7 @@ impl Engine {
             self.shared.pitch_target.load(),
             self.shared.speed.get(),
         ));
+        self.reverb.set_target(self.shared.reverb_target.load());
 
         // 2. Gera frame a frame.
         let mut written = 0;
@@ -344,9 +366,12 @@ impl Engine {
                 // Já está mudo: aplica o que estava esperando o fade-out.
                 if let Some(f) = self.pending_seek.take() {
                     self.wsola.seek(f);
-                    // Som mudo: zera filtro e reamostrador (estado de outro trecho).
+                    // Som mudo: zera filtro, reamostrador e cauda do reverb
+                    // (estado de outro trecho; seek apaga a cauda, D-45).
                     self.tone.reset_state();
                     self.resampler.reset();
+                    self.reverb.reset();
+                    self.drain_left = None;
                 }
                 match request {
                     Request::Stop => self.state = PlaybackState::Stopped,
@@ -365,10 +390,12 @@ impl Engine {
             let gain = self.fade * self.volume.tick();
             self.resampler.next_frame(&mut self.wsola, frame);
             self.tone.process_frame(frame);
+            // Pausa congela a cauda de graça: mudo, nada disto roda (D-45).
+            self.reverb.process_frame(frame);
             for s in frame.iter_mut() {
                 *s = (*s * gain).clamp(-1.0, 1.0);
             }
-            if self.resampler.is_finished() {
+            if self.resampler.is_finished() && self.end_reached() {
                 if self.shared.rewind_on_end {
                     self.rewind();
                 } else {
@@ -383,11 +410,31 @@ impl Engine {
         self.publish();
     }
 
+    /// A música acabou: com reverb ativo, deixa a cauda soar até sumir (D-45),
+    /// com teto de 1,5 × RT60. Sem reverb, termina na hora (como antes).
+    fn end_reached(&mut self) -> bool {
+        if self.reverb.tail_silent() {
+            self.drain_left = None;
+            return true;
+        }
+        let left = self.drain_left.get_or_insert_with(|| {
+            (1.5 * self.reverb.current_rt60() * self.shared.sample_rate as f32) as u64
+        });
+        *left = left.saturating_sub(1);
+        if *left == 0 {
+            self.drain_left = None;
+            return true;
+        }
+        false
+    }
+
     /// Fim com `rewind_on_end` (D-30): volta para 0 s e fica pausado até um novo `play()`.
     fn rewind(&mut self) {
         self.wsola.seek(0);
         self.tone.reset_state();
         self.resampler.reset();
+        self.reverb.reset();
+        self.drain_left = None;
         self.pending_seek = None;
         // O fim natural do WSOLA já é silêncio; fade 0 faz o próximo play entrar com fade-in.
         self.fade = 0.0;
@@ -412,6 +459,7 @@ impl Engine {
         s.volume_now.store(self.volume.current);
         s.tone_now.store(self.tone.current_tone());
         s.pitch_now.store(self.resampler.current_pitch());
+        s.reverb_now.store(self.reverb.current());
         s.state.store(self.state.to_u8(), Ordering::Release);
     }
 }
@@ -1091,5 +1139,228 @@ mod tests {
         );
         assert!(direct_share <= 5.0, "tom 1 custa +{direct_share:.1} %");
         assert!(rt <= 10.0, "tom 2 usa {rt:.1} % do tempo real");
+    }
+
+    // --- Reverb (008) ---------------------------------------------------------
+
+    /// Ruído determinístico em ±amp.
+    fn noise_input(seconds: f32, amp: f32) -> Vec<f32> {
+        let mut x = 12345u32;
+        (0..(seconds * RATE as f32) as usize)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                amp * ((x >> 8) as f32 / (1u32 << 23) as f32 - 1.0)
+            })
+            .collect()
+    }
+
+    fn rms(s: &[f32]) -> f32 {
+        (s.iter().map(|v| v * v).sum::<f32>() / s.len().max(1) as f32).sqrt()
+    }
+
+    #[test]
+    fn reverb_zero_matches_original_path() {
+        // SC-001: A nunca tem reverb; B vai a 1 e volta a 0. Depois, idênticas.
+        let input = sine_input(300.0, 6.0);
+        let (mut a, sa) = engine(input.clone(), 1.0);
+        let (mut b, sb) = engine(input, 1.0);
+        sa.request(Request::Play);
+        sb.request(Request::Play);
+        run(&mut a, 20);
+        sb.reverb_target.store(1.0);
+        run(&mut b, 20);
+        sb.reverb_target.store(0.0);
+        run(&mut b, 60); // 0,7 s: rampa de 200 ms + 1 bloco
+        run(&mut a, 60);
+        assert_eq!(sb.reverb_now.load(), 0.0);
+        assert_eq!(run(&mut a, 40), run(&mut b, 40));
+    }
+
+    #[test]
+    fn pause_freezes_tail_and_seek_clears_it() {
+        // D-45: pausa congela a cauda; seek a apaga.
+        let mut input = sine_input(300.0, 1.0);
+        input.extend(vec![0.0; RATE as usize * 9]); // silêncio depois do 1º s
+        let (mut e, shared) = engine_with(input, 1.0, false);
+        shared.reverb_target.store(1.0);
+        shared.request(Request::Play);
+        run(&mut e, 95); // ~1,1 s: entra o silêncio, só a cauda soa
+        let tail = run(&mut e, 5);
+        let before = rms(&tail);
+        let tail_jump = max_jump(&tail);
+        assert!(before > 1e-3, "sem cauda antes da pausa: {before}");
+        shared.request(Request::Pause);
+        run(&mut e, 40);
+        shared.request(Request::Play);
+        run(&mut e, 2); // fade-in
+        let after = rms(&run(&mut e, 5));
+        assert!(
+            after > before * 0.5,
+            "cauda não continuou: {before} → {after}"
+        );
+
+        // Seek para o silêncio: trecho novo começa limpo.
+        shared.seek_request.store(6.0);
+        let out = run(&mut e, 20);
+        // O fade-out do seek só pode suavizar a cauda: nenhum passo maior que o dela.
+        assert!(
+            max_jump(&out) <= tail_jump * 1.5,
+            "salto {} vs {tail_jump}",
+            max_jump(&out)
+        );
+        assert!(peak(&run(&mut e, 10)) < 1e-6, "cauda sobreviveu ao seek");
+    }
+
+    #[test]
+    fn loop_keeps_tail_without_jump() {
+        let (mut e, shared) = engine(sine_input(200.0, 1.0), 1.0);
+        shared.reverb_target.store(1.0);
+        shared.looping.store(true, Ordering::Relaxed);
+        shared.request(Request::Play);
+        let out = run(&mut e, 300); // ~3,5 s: passa pelo recomeço 3×
+        assert_eq!(shared.state(), PlaybackState::Playing);
+        // A cauda tem agudos próprios: compara o recomeço com o reverb longe dele
+        // (meio do 1º ciclo), não com o seno puro.
+        let r = RATE as usize;
+        let steady = max_jump(&out[r / 2..r * 9 / 10]);
+        for k in 1..3 {
+            let around = &out[k * r - r / 20..k * r + r / 20];
+            assert!(
+                max_jump(around) <= 1.5 * steady,
+                "recomeço {k}: {} vs {steady}",
+                max_jump(around)
+            );
+        }
+    }
+
+    #[test]
+    fn end_lets_tail_ring_out() {
+        // D-45: no fim, a cauda soa até sumir; só então Finished.
+        let (mut e, shared) = engine(dc(1.0), 1.0);
+        shared.reverb_target.store(1.0);
+        shared.request(Request::Play);
+        let mut out = run(&mut e, 95); // ~1,1 s: a música acabou
+        assert_eq!(shared.state(), PlaybackState::Playing, "não drenou a cauda");
+        let mut buffers = 95;
+        while shared.state() == PlaybackState::Playing {
+            out.extend(run(&mut e, 1));
+            buffers += 1;
+            assert!(buffers < 1_000, "dreno não terminou");
+        }
+        assert_eq!(shared.state(), PlaybackState::Finished);
+        let secs = buffers as f32 * BUF as f32 / RATE as f32;
+        assert!(secs <= 1.0 + 1.5 * 3.5 + 0.05, "dreno longo: {secs} s");
+        // A cauda decai sem corte: o fim está a −60 dB do pico.
+        let tail_end = peak(&out[out.len() - BUF..]);
+        assert!(tail_end < peak(&out) * 1e-3, "cortou a cauda: {tail_end}");
+
+        // rewind_on_end: Paused em 0 s depois da cauda.
+        let (mut e, shared) = engine_with(dc(0.5), 1.0, true);
+        shared.reverb_target.store(1.0);
+        shared.request(Request::Play);
+        run(&mut e, 600);
+        assert_eq!(shared.state(), PlaybackState::Paused);
+        assert_eq!(shared.position.load(), 0.0);
+
+        // Sem reverb: termina como antes.
+        let (mut e, shared) = engine(dc(1.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 95);
+        assert_eq!(shared.state(), PlaybackState::Finished);
+    }
+
+    #[test]
+    fn reverb_peak_and_level_are_safe() {
+        // SC-003: sinal no topo, volume = teto 0,8, reverb 1 → pico ≤ 0,8 e
+        // RMS até +3 dB do seco.
+        let input = noise_input(10.0, 1.0);
+        let (mut dry, sd) = engine(input.clone(), 0.8);
+        let (mut wet, sw) = engine(input, 0.8);
+        for s in [&sd, &sw] {
+            s.volume_target.store(0.8);
+            s.request(Request::Play);
+        }
+        sw.reverb_target.store(1.0);
+        let d = run(&mut dry, 700);
+        let w = run(&mut wet, 700);
+        assert!(peak(&w) <= 0.8 + 1e-6, "pico {}", peak(&w));
+        let gain_db = 20.0 * (rms(&w[RATE as usize..]) / rms(&d[RATE as usize..])).log10();
+        assert!(gain_db <= 3.0, "ganho {gain_db:.2} dB");
+    }
+
+    #[test]
+    fn absurd_reverb_target_is_limited_by_engine() {
+        // SAFE-001/002: alvo gravado direto (sem o Player) fica na faixa.
+        let (mut e, shared) = engine(sine_input(300.0, 5.0), 0.8);
+        shared.volume_target.store(0.8);
+        shared.reverb_target.store(50.0);
+        shared.request(Request::Play);
+        let out = run(&mut e, 100);
+        assert_eq!(shared.reverb_now.load(), 1.0);
+        assert!(out.iter().all(|s| s.is_finite()));
+        assert!(peak(&out) <= 0.8 + 1e-6);
+        shared.reverb_target.store(f32::NAN);
+        run(&mut e, 40);
+        assert_eq!(shared.reverb_now.load(), 1.0, "NaN deve ser ignorado");
+    }
+
+    #[test]
+    fn reverb_status_ramps() {
+        // US3 / TIM-002.
+        let (mut e, shared) = engine(sine_input(300.0, 3.0), 1.0);
+        shared.request(Request::Play);
+        run(&mut e, 5);
+        shared.reverb_target.store(0.8);
+        run(&mut e, 9); // ~104 ms
+        let mid = shared.reverb_now.load();
+        assert!(mid > 0.2 && mid < 0.6, "meio {mid}");
+        run(&mut e, 12);
+        assert_eq!(shared.reverb_now.load(), 0.8);
+    }
+
+    /// SC-007: custo do reverb. Rodar à mão em release:
+    /// `cargo test --release --lib -- --ignored reverb_cpu --nocapture`
+    #[test]
+    #[ignore]
+    fn reverb_cpu() {
+        const R: u32 = 48_000;
+        const BUFFERS: usize = 2_000;
+        const FRAMES: usize = 512;
+        let samples: Vec<f32> = (0..R as usize * 90 * 2)
+            .map(|i| 0.5 * ((i / 2) as f32 * 0.0577).sin())
+            .collect();
+        let measure = |reverb: f32| {
+            let mut times = Vec::new();
+            for _ in 0..5 {
+                let shared = Arc::new(Shared::new(R, 90.0, 1.0, None, true, false));
+                shared.reverb_target.store(reverb);
+                let audio = RawAudio {
+                    samples: samples.clone(),
+                    sample_rate: R,
+                    channel_count: 2,
+                };
+                let wsola = Wsola::new(audio, shared.speed.clone());
+                let mut e = Engine::new(Arc::clone(&shared), wsola, 2);
+                shared.request(Request::Play);
+                let mut buf = [0.0f32; FRAMES * 2];
+                let t = Instant::now();
+                for _ in 0..BUFFERS {
+                    e.process(&mut buf);
+                }
+                times.push(t.elapsed().as_secs_f64());
+                std::hint::black_box(&buf);
+            }
+            times.sort_by(f64::total_cmp);
+            times[2]
+        };
+        let off = measure(0.0);
+        let on = measure(1.0);
+        let audio_secs = (BUFFERS * FRAMES) as f64 / R as f64;
+        let rt = on / audio_secs * 100.0;
+        println!(
+            "reverb 0: {off:.4} s; reverb 1: {on:.4} s (+{:.1} %) para {audio_secs:.1} s de áudio = {rt:.1} % do tempo real",
+            (on / off - 1.0) * 100.0
+        );
+        assert!(rt <= 10.0, "reverb 1 usa {rt:.1} % do tempo real");
     }
 }

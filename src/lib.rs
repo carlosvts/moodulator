@@ -9,4 +9,5 @@ mod decoder;
 mod engine;
 mod filter;
 mod resample;
+mod reverb;
 mod stretch;

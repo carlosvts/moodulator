@@ -1,7 +1,8 @@
 """Demo do marco 5: a altura da mão controla a velocidade da música; com a
 spec 006, a posição horizontal controla o timbre (esquerda abafado, direita
 brilhante; --no-tone desliga); com a spec 007, a pinça polegar-indicador controla
-o tom (fechada = grave, aberta = agudo; --no-pitch desliga).
+o tom (fechada = grave, aberta = agudo; --no-pitch desliga); com a spec 008, a
+altura da segunda mão controla o reverb (sem segunda mão = seco; --no-reverb desliga).
 
     python demo/hand_speed.py --music musics/i-wish-you-love.mp3            # webcam 0
     python demo/hand_speed.py --music ... --video demo/videos/mao.mp4      # vídeo
@@ -34,6 +35,8 @@ from mediapipe.tasks.python import BaseOptions, vision  # noqa: E402
 import moodulator  # noqa: E402
 from control import (  # noqa: E402
     HandPitchController,
+    HandReverbController,
+    HandRoles,
     HandSpeedController,
     HandToneController,
     openness_to_axis,
@@ -72,6 +75,9 @@ def parse_args(argv=None):
     p.add_argument(
         "--no-pitch", action="store_true", help="desliga a pinça (tom fica no original)"
     )
+    p.add_argument(
+        "--no-reverb", action="store_true", help="desliga a segunda mão (reverb fica 0)"
+    )
     return p.parse_args(argv)
 
 
@@ -100,7 +106,8 @@ def create_landmarker():
     opts = vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(MODEL)),
         running_mode=vision.RunningMode.VIDEO,
-        num_hands=1,  # segue uma mão só, de forma estável (FR-004)
+        # Até duas mãos (008): a principal e a segunda; papéis estáveis em HandRoles.
+        num_hands=2,
         min_hand_detection_confidence=0.5,
         min_hand_presence_confidence=0.5,
         min_tracking_confidence=0.5,
@@ -118,6 +125,7 @@ class Timing:
         self.speeds: list[tuple[float, float]] = []  # (t, velocidade)
         self.tones: list[tuple[float, float]] = []  # (t, timbre)
         self.pitches: list[tuple[float, float]] = []  # (t, tom)
+        self.reverbs: list[tuple[float, float]] = []  # (t, reverb)
 
     def add(self, stage: str, seconds: float) -> None:
         self.ms[stage].append(seconds * 1000.0)
@@ -158,6 +166,12 @@ class Timing:
                 marks.append(f"{pitch:.2f}")
                 nxt += 1.0
         print("   tom a cada 1 s:       ", " ".join(marks))
+        marks, nxt = [], 0.0
+        for t, reverb in self.reverbs:
+            if t >= nxt:
+                marks.append(f"{reverb:.2f}")
+                nxt += 1.0
+        print("   reverb a cada 1 s:    ", " ".join(marks))
 
 
 def draw_hud(
@@ -166,6 +180,7 @@ def draw_hud(
     mirror,
     source_label,
     center,
+    second_center,
     confidence,
     ctl,
     speed,
@@ -173,21 +188,36 @@ def draw_hud(
     tone_on,
     pitch,
     pitch_on,
+    reverb,
+    reverb_on,
     status,
     notice,
 ):
     h_img, w_img = frame.shape[:2]
     green, red, white, yellow = (80, 200, 80), (40, 40, 230), (255, 255, 255), (0, 210, 255)
+    blue = (230, 150, 40)
 
     # Indicador de captura sempre visível (PRIV-002).
     cv2.circle(frame, (w_img - 150, 28), 9, red, -1)
     cv2.putText(frame, source_label, (w_img - 135, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, red, 2)
 
-    if center is not None:
-        x, y = center
+    # Mão principal "1" (verde) e segunda "2" (azul).
+    for c, color, label in ((center, green, "1"), (second_center, blue, "2")):
+        if c is None:
+            continue
+        x, y = c
         if mirror:
             x = 1.0 - x
-        cv2.circle(frame, (int(x * w_img), int(y * h_img)), 14, green, 3)
+        px, py = int(x * w_img), int(y * h_img)
+        cv2.circle(frame, (px, py), 14, color, 3)
+        cv2.putText(frame, label, (px - 6, py + 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+
+    # Barra de reverb à esquerda: 0 embaixo, 1 em cima.
+    top, bottom, rx = 60, h_img - 30, 20
+    if reverb_on:
+        cv2.rectangle(frame, (rx - 8, top + 200), (rx + 8, bottom), white, 1)
+        rlevel = int(bottom - reverb * (bottom - top - 200))
+        cv2.rectangle(frame, (rx - 7, rlevel), (rx + 7, bottom - 1), blue, -1)
 
     # Barra de altura à direita: 0 embaixo, 1 em cima.
     top, bottom, bx = 60, h_img - 30, w_img - 30
@@ -213,6 +243,12 @@ def draw_hud(
             f"pitch x{pitch:.2f} ({12 * math.log2(pitch):+.0f} st, now x{status.pitch:.2f})"
             if pitch_on
             else "pitch off (--no-pitch)"
+        ),
+        (
+            f"reverb {reverb:.2f} (now {status.reverb:.2f})"
+            + ("" if second_center is not None else "  [no 2nd hand]")
+            if reverb_on
+            else "reverb off (--no-reverb)"
         ),
         f"player {repr(status.state).split('.')[-1]}",
         "space: pause/play   q/esc: quit",
@@ -262,6 +298,9 @@ def run(args) -> int:
     tone_on = not args.no_tone
     pitch_ctl = HandPitchController()
     pitch_on = not args.no_pitch
+    reverb_ctl = HandReverbController()
+    reverb_on = not args.no_reverb
+    roles = HandRoles()
     is_video = args.video is not None
     mirror = not is_video  # câmera espelhada só na exibição (como um espelho)
     source_label = "VIDEO" if is_video else "CAMERA ON"
@@ -301,10 +340,12 @@ def run(args) -> int:
                 speed = ctl.update(now, None)
                 tone = tone_ctl.update(now, None) if tone_on else 0.0
                 pitch = pitch_ctl.update(now, None) if pitch_on else 1.0
+                reverb = reverb_ctl.update(now, None) if reverb_on else 0.0
                 if not device_lost:
                     player.set_speed(speed)
                     player.set_tone(tone)
                     player.set_pitch(pitch)
+                    player.set_reverb(reverb)
                 time.sleep(0.03)
                 if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                     break
@@ -338,19 +379,26 @@ def run(args) -> int:
             d1 = time.perf_counter()
 
             h = x = pinch = center = confidence = None
-            if result.hand_landmarks:
-                hand = result.hand_landmarks[0]
+            h2 = second_center = None
+            hands = result.hand_landmarks or []
+            main_i, second_i = roles.update(palm_center(hand) for hand in hands)
+            if main_i is not None:
+                hand = hands[main_i]
                 h = palm_height(hand)
                 # Câmera: como a pessoa vê na janela espelhada (esquerda dela = esquerda).
                 x = palm_x(hand, mirrored=mirror)
                 pinch = openness_to_axis(pinch_openness(hand))
                 center = palm_center(hand)
-                if result.handedness and result.handedness[0]:
-                    confidence = result.handedness[0][0].score
+                if result.handedness and len(result.handedness) > main_i:
+                    confidence = result.handedness[main_i][0].score
+            if second_i is not None:
+                h2 = palm_height(hands[second_i])
+                second_center = palm_center(hands[second_i])
 
             speed = ctl.update(t, h)
             tone = tone_ctl.update(t, x) if tone_on else 0.0
             pitch = pitch_ctl.update(t, pinch) if pitch_on else 1.0
+            reverb = reverb_ctl.update(t, h2) if reverb_on else 0.0
             status = player.status()
             if status.state == moodulator.PlaybackState.DeviceLost:
                 if not device_lost:
@@ -360,6 +408,7 @@ def run(args) -> int:
                 player.set_speed(speed)
                 player.set_tone(tone)
                 player.set_pitch(pitch)
+                player.set_reverb(reverb)
             s1 = time.perf_counter()
 
             if timing:
@@ -370,6 +419,7 @@ def run(args) -> int:
                 timing.speeds.append((t, speed))
                 timing.tones.append((t, tone))
                 timing.pitches.append((t, pitch))
+                timing.reverbs.append((t, reverb))
 
             view = cv2.flip(frame, 1) if mirror else frame
             notice = "DEVICE LOST" if device_lost else None
@@ -378,6 +428,7 @@ def run(args) -> int:
                 mirror=mirror,
                 source_label=source_label,
                 center=center,
+                second_center=second_center if reverb_on else None,
                 confidence=confidence,
                 ctl=ctl,
                 speed=speed,
@@ -385,6 +436,8 @@ def run(args) -> int:
                 tone_on=tone_on,
                 pitch=pitch,
                 pitch_on=pitch_on,
+                reverb=reverb,
+                reverb_on=reverb_on,
                 status=status,
                 notice=notice,
             )

@@ -34,6 +34,7 @@ player.set_volume(0.5)
 player.set_tone(-0.6)      # timbre: -1 abafado, 0 original, +1 brilhante
 player.set_resonance(2.0)  # realce perto do corte (0.707 a 4.0)
 player.set_pitch(1.5)      # tom +7 semitons, mesma velocidade (0.5 a 2.0)
+player.set_reverb(0.6)     # ambiente: 0 seco, 1 salão grande
 time.sleep(3)
 player.stop()
 ```
@@ -53,6 +54,7 @@ Num loop (ex.: de visão computacional), é só chamar `set_speed`/`set_volume` 
 | `set_tone(x)` | -1.0 a 1.0 (0 = original), rampa de 200 ms |
 | `set_resonance(q)` | 0.707 a 4.0; nunca passa do teto de volume |
 | `set_pitch(r)` | razão de frequência 0.5 a 2.0 (1.0 = original; semitons: `2 ** (st / 12)`); se não couber com a velocidade, a velocidade vence (`status().pitch`) |
+| `set_reverb(r)` | 0.0 a 1.0 (0 = seco); pausa congela a cauda, seek apaga, no fim ela soa até sumir (`wait()` demora um pouco mais) |
 | `set_looping(b)`, `seek(segundos)` | loop e posição |
 | `status()` | retrato: `state`, `position`, `duration`, `speed`, `volume`... |
 
