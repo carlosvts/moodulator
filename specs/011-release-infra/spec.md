@@ -91,7 +91,7 @@ A documentação explica, em português e passo a passo, como instalar a partir 
 
 ### Functional Requirements
 
-- **FR-001**: A cada push (qualquer branch) e pull request, o sistema de integração MUST rodar: checagem de formatação, checagem de qualidade (avisos tratados como erro) do core e do binding, testes do core, construção do pacote Python e testes do binding e da demo.
+- **FR-001**: A cada push no `main` e a cada pull request (ajuste de 2026-12-15, aprovado pelo Carlos: push em qualquer branch rodava o CI em dobro num branch com PR; branch sem PR roda à mão), o sistema de integração MUST rodar: checagem de formatação, checagem de qualidade (avisos tratados como erro) do core e do binding, testes do core, construção do pacote Python e testes do binding e da demo.
 - **FR-002**: O resultado MUST aparecer no commit e no pull request, com o passo que falhou identificável.
 - **FR-003**: Testes que dependem de dispositivo de áudio ou da música de teste (fora do repositório) MUST ser pulados com motivo no CI, sem falhar; nenhum outro teste pode ser pulado só por estar no CI.
 - **FR-004**: Enviar uma tag `vX.Y.Z` (SemVer, opcionalmente com sufixo de pré-lançamento) MUST disparar o lançamento; o lançamento MUST falhar sem publicar nada se a tag não bater com a versão única do projeto ou se as checagens do FR-001 falharem.

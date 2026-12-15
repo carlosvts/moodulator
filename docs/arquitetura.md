@@ -89,7 +89,7 @@ callback --heartbeat (atomic)--> thread de áudio: Watchdog (500 ms; 2 s no iní
 
 ## CI e lançamento (011)
 
-- `.github/workflows/ci.yml`: a cada push/PR, jobs `rust` (fmt, clippy `-D warnings` nos dois crates, `cargo test`) e `python` (Python 3.10, `maturin develop`, `pytest -rs`). Sem placa de som nem `musics/` no runner: os testes que precisam disso pulam com motivo.
+- `.github/workflows/ci.yml`: a cada push no `main` e a cada PR (branches rodam pelo PR; sem PR, `gh workflow run CI --ref <branch>`), jobs `rust` (fmt, clippy `-D warnings` nos dois crates, `cargo test`) e `python` (Python 3.10, `maturin develop`, `pytest -rs`). Sem placa de som nem `musics/` no runner: os testes que precisam disso pulam com motivo.
 - `.github/workflows/release.yml`: tag `vX.Y.Z` → `version` (tag = `[workspace.package] version`) → `ci` → `build` (wheels `manylinux_2_28` x86_64 e aarch64, runner ARM nativo) → `verify` (`ci/verify-wheel.sh` + `ci/smoke.py` em Python 3.10 e 3.13 limpos; sem ALSA → dica) → `release` (`gh release create --generate-notes`, nunca sobrescreve). Tudo ou nada.
 - A wheel **não** leva a `libasound`: usa a do sistema, que acha os plugins do PipeWire/PulseAudio (research 011 R1). O `__init__.py` troca o erro de import por uma dica de instalação.
 - Versão única em `[workspace.package]` do `Cargo.toml` da raiz; os dois crates e a wheel herdam. Passo a passo: `docs/lancamento.md`.

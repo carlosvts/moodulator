@@ -142,6 +142,6 @@ cargo fmt --all --check && cargo clippy --all-targets && cargo test
 pytest moodulator-py/tests demo/tests
 ```
 
-CI runs the same checks on every push and pull request; a `vX.Y.Z` tag builds and verifies the Linux wheels and publishes a GitHub Release. How to cut a release: [`docs/lancamento.md`](docs/lancamento.md).
+CI runs the same checks on every push to `main` and on every pull request; a `vX.Y.Z` tag builds and verifies the Linux wheels and publishes a GitHub Release. How to cut a release: [`docs/lancamento.md`](docs/lancamento.md).
 
 Built with [cpal](https://github.com/RustAudio/cpal), [symphonia](https://github.com/pdeljanov/Symphonia), [PyO3](https://pyo3.rs) and [maturin](https://www.maturin.rs). Logo font: [Fredoka](https://github.com/hafontia/Fredoka-One) (SIL OFL 1.1), converted to outlines.

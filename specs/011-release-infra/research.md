@@ -42,7 +42,8 @@ As decisões de projeto foram confirmadas pelo Carlos em 2026-12-15 (D-48): ALSA
 ## R5 — Workflow de CI (`.github/workflows/ci.yml`)
 
 - **Gatilhos**:
-  - `push` em qualquer branch (tags não: o lançamento chama este workflow);
+  - `push` só no `main` (ajuste pós-ensaio: em qualquer branch, um branch com PR rodava duas vezes); tags não (o lançamento chama este workflow);
+  - `workflow_dispatch` (rodar à mão num branch sem PR);
   - `pull_request`;
   - `workflow_call` (reuso pelo release).
 - `concurrency` por ref com `cancel-in-progress` (FR, edge case: só o mais recente conta).

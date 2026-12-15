@@ -1,12 +1,15 @@
-# Checagens a cada push e pull request (spec 011, D-48).
+# Checagens a cada push no main e a cada pull request (spec 011, D-48).
+# Branches de trabalho rodam pelo PR (rodar também no push dobraria os minutos);
+# sem PR, dá para rodar à mão: gh workflow run CI --ref <branch>.
 # Também é chamado pelo release.yml antes de gerar as wheels (workflow_call).
 name: CI
 
 on:
   push:
-    branches: ["**"]   # só branches; tags disparam o release.yml, que chama este arquivo
+    branches: [main]   # tags disparam o release.yml, que chama este arquivo
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 # Um push novo no mesmo branch cancela a checagem anterior (só a mais recente conta).
 concurrency:

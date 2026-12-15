@@ -4,7 +4,7 @@
 
 | Item | Valor |
 |---|---|
-| Gatilhos | `push` (branches, sem tags), `pull_request`, `workflow_call` |
+| Gatilhos | `push` no `main`, `pull_request`, `workflow_call`, `workflow_dispatch` |
 | Concorrência | grupo `ci-${{ github.ref }}`, `cancel-in-progress: true` |
 | Permissões | `contents: read` |
 | Job `rust` | fmt `--check`; clippy `-D warnings` no core e em `moodulator-py`; `cargo test` |

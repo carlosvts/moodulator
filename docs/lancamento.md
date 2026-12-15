@@ -4,7 +4,7 @@ Spec `specs/011-release-infra`, decisão D-48. A versão segue SemVer 0.x: em 0.
 
 ## O que acontece sozinho
 
-- **A cada push e pull request** (`.github/workflows/ci.yml`): formatação, clippy (avisos são erro), `cargo test`, build do pacote Python e `pytest` do binding e da demo. Testes que precisam de placa de som ou da música (`musics/`, fora do git) são **pulados com motivo** (aparecem no log do `pytest -rs`).
+- **A cada push no `main` e a cada pull request** (`.github/workflows/ci.yml`; um branch sem PR roda à mão com `gh workflow run CI --ref <branch>`): formatação, clippy (avisos são erro), `cargo test`, build do pacote Python e `pytest` do binding e da demo. Testes que precisam de placa de som ou da música (`musics/`, fora do git) são **pulados com motivo** (aparecem no log do `pytest -rs`).
 - **Ao enviar uma tag `vX.Y.Z`** (`.github/workflows/release.yml`), nesta ordem, e cada passo só roda se o anterior passou:
   1. `version`: a tag tem de ser igual à versão do `Cargo.toml` (`[workspace.package]`).
   2. `ci`: as mesmas checagens de cima.
