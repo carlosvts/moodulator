@@ -62,7 +62,7 @@ description: "Task list for 011-release-infra"
 
   [HRI:FAIL-002] [HRI:PRIV-002]
 - [ ] T007 [US1] Push de um branch `011-release-infra` (aprovação do Carlos): jobs `rust` e `python` verdes; anotar as durações (SC-001) [HRI:SIG-001] [HRI:TIM-001] [HRI:CTRL-002]
-- [ ] T008 [US1] Três ensaios no branch (commits revertidos depois): formatação quebrada → `fmt` falha; variável sem uso → clippy falha; `assert False` num teste Python → `pytest` falha. Depois, abrir um PR e conferir o resultado nele (SC-001) [HRI:FAIL-001] [HRI:EVAL-001]
+- [X] T008 [US1] Três ensaios no branch (commits revertidos depois): formatação quebrada → `fmt` falha; variável sem uso → clippy falha; `assert False` num teste Python → `pytest` falha. Depois, abrir um PR e conferir o resultado nele (SC-001) [HRI:FAIL-001] [HRI:EVAL-001]
 
 ## Phase 4: US2 — lançar com uma tag (P1)
 
