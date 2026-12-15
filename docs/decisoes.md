@@ -195,6 +195,13 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - **Forçar um estado prende em modo manual**: estimativas não causam trocas até o código devolver o controle (automático); senão a volta ao neutro sem estimativas desfaria a tecla da demo em 2 s.
 - Plano (`specs/010-mood-state-machine/research.md`): **pacote misto** no maturin (`moodulator._core` + `moodulator/__init__.py` + `moodulator/mood.py`); binding exporta as **constantes de faixa** (`SPEED_MIN/MAX` etc.); ajuste **natural por parâmetro** (velocidade, tom, volume e ressonância multiplicam; timbre, reverb e compressão somam); **`update()` devolve a troca** (ou `None`); demo com estados **calmo / alegre / agitado** nas teclas 1/2/3 e 0 = neutro automático.
 
+### D-48 — Infraestrutura da primeira versão (011) (2026-12-15)
+- **Distribuição**: Releases no GitHub com o repositório **privado**: uma tag dispara o CI, que gera as wheels e as anexa à Release; colegas com acesso instalam com `pip` a partir do arquivo. Licença, repositório público e PyPI ficam para depois (atualiza a D-38).
+- **CI** a cada push e pull request (GitHub Actions, Ubuntu): `cargo fmt --check`, clippy nos dois crates, `cargo test`, `maturin build` + `pytest` (`moodulator-py/tests` e `demo/tests`); testes que precisam de áudio pulam sem dispositivo.
+- **Plataformas das wheels**: Linux **x86_64 e aarch64** (PCs do laboratório e computadores de robô, ex.: Raspberry Pi, Jetson); o aarch64 só é verificado por importação, sem áudio.
+- **Versão**: SemVer 0.x a partir de 0.1.0; a versão mora só no `Cargo.toml` e a tag `vX.Y.Z` tem de bater com ela (o CI confere); em 0.x, quebras de API sobem o número do meio.
+- Plano (`specs/011-release-infra/research.md`): wheels **manylinux_2_28 com a ALSA do sistema** (não empacotada; o colega instala `libasound2`/`alsa-lib`); aarch64 em **runner ARM nativo** (`ubuntu-24.04-arm`); **dica clara** no `import moodulator` quando falta a `libasound`; **actions oficiais com versões fixas** (checkout, artifacts, maturin-action, rust-toolchain, rust-cache).
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

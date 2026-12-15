@@ -79,13 +79,20 @@ callback --heartbeat (atomic)--> thread de áudio: Watchdog (500 ms; 2 s no iní
 - `moodulator-py` embrulha o `Player` do core 1:1 (D-36); não reimplementa regras. Contrato: `specs/004-python-binding/contracts/python-api.md`.
 - Erros: `MoodError` → `MoodulatorError` + 5 categorias (D-37, D-39).
 - `wait(timeout)` solta o interpretador e espera em fatias de 100 ms; entre elas checa Ctrl+C. `open` também solta o interpretador enquanto decodifica.
-- Build: `maturin develop` (dev); wheel abi3 ≥ 3.10 local com `--compatibility linux`, usando a `libasound` do sistema (D-38, D-39).
+- Build: `maturin develop` (dev); wheel abi3 ≥ 3.10 com a `libasound` do sistema (D-38, D-39); desde o 011 as wheels de Release saem do CI (`manylinux_2_28`, x86_64 e aarch64).
 
 ## Demo com visão (marco 5)
 
 - Camada de cima (D-16): a demo só usa a API Python pública; nada muda no core nem no binding.
 - Por quadro: `cap.read()` → `HandLandmarker.detect_for_video` (modo VIDEO, 1 mão) → centro da palma → One Euro → limite 3 alturas/s → `2 ** (2h − 1)` (0,5–2,0) → `set_speed`. Sem mão: segura 0,5 s e volta a 1,0 em 2 s.
 - Medido no WSL: quadro → comando ~15 ms p50 (detecção domina); mão → som estimado ~115 ms.
+
+## CI e lançamento (011)
+
+- `.github/workflows/ci.yml`: a cada push/PR, jobs `rust` (fmt, clippy `-D warnings` nos dois crates, `cargo test`) e `python` (Python 3.10, `maturin develop`, `pytest -rs`). Sem placa de som nem `musics/` no runner: os testes que precisam disso pulam com motivo.
+- `.github/workflows/release.yml`: tag `vX.Y.Z` → `version` (tag = `[workspace.package] version`) → `ci` → `build` (wheels `manylinux_2_28` x86_64 e aarch64, runner ARM nativo) → `verify` (`ci/verify-wheel.sh` + `ci/smoke.py` em Python 3.10 e 3.13 limpos; sem ALSA → dica) → `release` (`gh release create --generate-notes`, nunca sobrescreve). Tudo ou nada.
+- A wheel **não** leva a `libasound`: usa a do sistema, que acha os plugins do PipeWire/PulseAudio (research 011 R1). O `__init__.py` troca o erro de import por uma dica de instalação.
+- Versão única em `[workspace.package]` do `Cargo.toml` da raiz; os dois crates e a wheel herdam. Passo a passo: `docs/lancamento.md`.
 
 ## Restrições de tempo real
 

@@ -1,0 +1,120 @@
+# Lançamento (spec 011, D-48): a tag vX.Y.Z gera as wheels Linux x86_64 e aarch64,
+# verifica cada uma num Python limpo e cria a Release privada com notas.
+# Tudo ou nada: qualquer falha antes do último job impede a publicação.
+# Passo a passo: docs/lancamento.md.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Tag = versão do Cargo.toml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Conferir
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(cargo metadata --no-deps --format-version 1 \
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="moodulator"))')
+          echo "tag: $GITHUB_REF_NAME  versão do Cargo.toml: $ver"
+          if [ "$tag" != "$ver" ]; then
+            echo "::error::a tag $GITHUB_REF_NAME não bate com a versão $ver do Cargo.toml ([workspace.package]); nada será publicado"
+            exit 1
+          fi
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Wheel ${{ matrix.arch }}
+    needs: ci
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm   # runner ARM nativo (research R2)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # manylinux_2_28 (glibc 2.28): roda no Ubuntu 20.04+, Debian 10+, Fedora, Raspberry Pi OS.
+      # A libasound NÃO vai na wheel: usa a do sistema, que acha os plugins do
+      # PipeWire/PulseAudio (research R1). --auditwheel warn só registra essa dependência.
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.arch }}
+          manylinux: "2_28"
+          before-script-linux: dnf install -y alsa-lib-devel
+          args: >-
+            --release --compatibility manylinux_2_28 --auditwheel warn
+            -m moodulator-py/Cargo.toml --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.arch }}
+          path: dist/*.whl
+          retention-days: 7
+          if-no-files-found: error
+
+  verify:
+    name: Verificar ${{ matrix.arch }}
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel-${{ matrix.arch }}
+          path: dist
+      # Python limpo (sem Rust, sem compilador), com a ALSA do sistema, no mínimo e num recente.
+      - name: Python 3.10 limpo + smoke
+        run: ci/verify-wheel.sh python:3.10-slim with-alsa
+      - name: Python 3.13 limpo + smoke
+        run: ci/verify-wheel.sh python:3.13-slim with-alsa
+      # Sem a libasound: o import tem de falhar com a dica de instalação (FAIL-003).
+      - name: Sem ALSA → mensagem clara
+        run: ci/verify-wheel.sh python:3.10-slim without-alsa
+
+  release:
+    name: Publicar Release
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # só este job escreve (cria a Release no próprio repositório)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - name: Criar Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # gh falha se a Release já existe: nada é sobrescrito.
+        run: |
+          ls -l dist
+          extra=""
+          case "$GITHUB_REF_NAME" in *-*) extra="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.whl \
+            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag $extra

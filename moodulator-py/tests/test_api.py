@@ -4,6 +4,8 @@
 """
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import moodulator as md
@@ -98,3 +100,39 @@ def test_package_layout():
 def test_docs_visible():
     assert md.Player.__doc__
     assert md.Player.wait.__doc__ and "timeout" in md.Player.wait.__doc__
+
+
+# 011 (FAIL-003): sem a libasound do sistema, o import diz o que instalar.
+FAKE_NO_ALSA = """
+import importlib.abc, sys
+
+class NoAlsa(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name == "moodulator._core":
+            raise ImportError("libasound.so.2: cannot open shared object file: No such file or directory")
+
+sys.meta_path.insert(0, NoAlsa())
+try:
+    import moodulator
+except ImportError as e:
+    print(e)
+    print("causa:", e.__cause__)
+else:
+    print("importou")
+"""
+
+
+def test_missing_alsa_hint():
+    out = subprocess.run(
+        [sys.executable, "-c", FAKE_NO_ALSA], capture_output=True, text=True, check=True
+    ).stdout
+    assert "sudo apt install libasound2" in out and "alsa-lib" in out, out
+    assert "causa: libasound.so.2" in out, out
+
+
+def test_other_import_errors_pass_through():
+    code = FAKE_NO_ALSA.replace("libasound.so.2: cannot open", "outra coisa quebrou:")
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    ).stdout
+    assert out.startswith("outra coisa quebrou"), out

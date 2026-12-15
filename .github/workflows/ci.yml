@@ -1,0 +1,65 @@
+# Checagens a cada push e pull request (spec 011, D-48).
+# Também é chamado pelo release.yml antes de gerar as wheels (workflow_call).
+name: CI
+
+on:
+  push:
+    branches: ["**"]   # só branches; tags disparam o release.yml, que chama este arquivo
+  pull_request:
+  workflow_call:
+
+# Um push novo no mesmo branch cancela a checagem anterior (só a mais recente conta).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Sem submódulos: o speckit-hri não é necessário para construir nem testar.
+      - uses: actions/checkout@v4
+      - name: ALSA (cabeçalhos para compilar o cpal)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      - name: clippy (core)
+        run: cargo clippy --all-targets -- -D warnings
+      - name: clippy (binding)
+        run: cargo clippy -p moodulator-py --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test
+
+  python:
+    name: Python (binding + demo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: ALSA (cabeçalhos para compilar o cpal)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"   # o mínimo suportado (abi3-py310)
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build + pytest
+        # -rs lista os testes pulados e o motivo (sem placa de som / música fora do git).
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          pip install "maturin>=1.16,<2" pytest
+          maturin develop --release -m moodulator-py/Cargo.toml
+          pytest -rs moodulator-py/tests demo/tests

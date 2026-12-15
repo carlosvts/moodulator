@@ -2,16 +2,36 @@
 
 Toque uma música e mude a velocidade (sem mudar o tom), o volume e a posição em tempo real, a partir do Python. O núcleo é em Rust; você não precisa saber Rust.
 
-> Só Linux x86_64 por enquanto, com Python ≥ 3.10.
+> Linux x86_64 e aarch64 (ARM 64 bits, ex.: Raspberry Pi 4/5, Jetson), Python ≥ 3.10.
 
-## Instalar
+## Instalar a partir da Release (sem Rust)
 
-Com a wheel (arquivo `.whl`), num ambiente virtual:
+Cada versão tem uma página em **Releases** no GitHub com dois arquivos `.whl`. O repositório é privado: você precisa ter acesso a ele.
 
-```sh
-python3 -m venv .venv && . .venv/bin/activate
-pip install moodulator-*.whl
-```
+1. A biblioteca de áudio do sistema (ALSA). Quase todo Linux com som já tem:
+
+   ```sh
+   sudo apt install libasound2      # Ubuntu/Debian (no Ubuntu 24.04+: libasound2t64)
+   sudo dnf install alsa-lib        # Fedora
+   ```
+
+2. Baixe a wheel da sua máquina (`uname -m` diz `x86_64` ou `aarch64`), pela página da Release ou com o [`gh`](https://cli.github.com) autenticado:
+
+   ```sh
+   gh release download v0.1.0 -R carlosvts/moodulator -p "*$(uname -m)*"
+   ```
+
+3. Instale num ambiente virtual e teste:
+
+   ```sh
+   python3 -m venv .venv && . .venv/bin/activate
+   pip install moodulator-*.whl
+   python -c "import moodulator; print('ok', moodulator.SPEED_MAX)"
+   ```
+
+Se o `import` disser que *o moodulator precisa da biblioteca de áudio ALSA do sistema*, falta o passo 1. Para a demo da mão, veja `demo/README.md` (precisa também do repositório clonado).
+
+## Desenvolver
 
 Para quem desenvolve a lib (precisa de Rust, `pkg-config` e `libasound2-dev`), na raiz do repositório:
 
