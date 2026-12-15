@@ -21,6 +21,10 @@ moodulator/
 │   ├── moodulator.pyi
 │   ├── examples/ e tests/ (pytest)
 │   └── pyproject.toml  # maturin; módulo Python "moodulator"
+├── demo/             # demo do marco 5 (D-40, D-41): mão -> velocidade; deps próprias, fora da lib
+│   ├── control.py    # lógica pura (altura -> velocidade, One Euro, mão perdida), testada em tests/
+│   ├── hand_speed.py # câmera/vídeo -> MediaPipe -> control -> Player.set_speed; janela e teclas
+│   └── get_model.sh  # baixa o modelo de mão (models/, fora do git)
 └── docs/
 ```
 
@@ -67,6 +71,12 @@ callback --heartbeat (atomic)--> thread de áudio: Watchdog (500 ms; 2 s no iní
 - Erros: `MoodError` → `MoodulatorError` + 5 categorias (D-37, D-39).
 - `wait(timeout)` solta o interpretador e espera em fatias de 100 ms; entre elas checa Ctrl+C. `open` também solta o interpretador enquanto decodifica.
 - Build: `maturin develop` (dev); wheel abi3 ≥ 3.10 local com `--compatibility linux`, usando a `libasound` do sistema (D-38, D-39).
+
+## Demo com visão (marco 5)
+
+- Camada de cima (D-16): a demo só usa a API Python pública; nada muda no core nem no binding.
+- Por quadro: `cap.read()` → `HandLandmarker.detect_for_video` (modo VIDEO, 1 mão) → centro da palma → One Euro → limite 3 alturas/s → `2 ** (2h − 1)` (0,5–2,0) → `set_speed`. Sem mão: segura 0,5 s e volta a 1,0 em 2 s.
+- Medido no WSL: quadro → comando ~15 ms p50 (detecção domina); mão → som estimado ~115 ms.
 
 ## Restrições de tempo real
 

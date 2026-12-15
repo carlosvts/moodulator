@@ -130,6 +130,20 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Wheel gerada localmente por enquanto; compatibilidade com glibc mais antiga (manylinux) e uso por outras pessoas só a partir da primeira versão.
 - O teste com colegas (D-27) sai do marco 4 e vai para a primeira versão; o marco 4 fecha com a validação técnica do Carlos.
 
+### D-40 — Escopo da demo do marco 5 (2026-12-15)
+- Sinal: **altura da mão → velocidade** (sinal explícito, controlado pela pessoa; não infere emoção).
+- Visão: OpenCV + MediaPipe (detecção de mão).
+- Local: `demo/` na raiz, com dependências próprias (fora da lib e da wheel).
+- Câmera: webcam passada ao WSL via usbipd; a demo também aceita um arquivo de vídeo no lugar da câmera (testes sem webcam e repetíveis).
+- Faixa de velocidade da demo: **0,5–2,0** (mão embaixo → 0,5, meio → 1,0, em cima → 2,0); artefatos nas pontas aceitos.
+- Latência mão → comando à lib: **≤ 100 ms** típico (total até o som ~170 ms com o core).
+
+### D-41 — Plano do 005-hand-speed-demo (2026-12-15)
+- Modelo do MediaPipe (`hand_landmarker.task`) baixado por `demo/get_model.sh` (versão fixa + SHA-256), fora do git.
+- Suavização da altura com filtro One Euro.
+- Lógica de controle pura em `demo/control.py`, testada com pytest; `demo/hand_speed.py` só integra câmera, detecção, janela e lib.
+- Dependências da demo (`mediapipe`, que traz `opencv-contrib-python`) no mesmo `.venv` do marco 4, via `demo/requirements.txt`.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

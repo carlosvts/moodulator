@@ -8,3 +8,7 @@ __pycache__/
 # .claude: só as skills do speckit vão para o repo (o resto, ex. settings.local.json, fica fora)
 .claude/*
 !.claude/skills/
+
+# demo (005): modelo baixado e vídeos com pessoas ficam fora do git
+demo/models/
+demo/videos/

@@ -1,0 +1,329 @@
+"""Demo do marco 5: a altura da mão controla a velocidade da música.
+
+    python demo/hand_speed.py --music musics/i-wish-you-love.mp3            # webcam 0
+    python demo/hand_speed.py --music ... --video demo/videos/mao.mp4      # vídeo
+
+Teclas na janela: espaço pausa/retoma; q ou Esc sai; fechar a janela sai.
+Nenhuma imagem é gravada nem enviada: tudo fica em memória (PRIV-001).
+A lógica (altura -> velocidade) está em control.py; aqui só se junta
+câmera, MediaPipe, janela e moodulator.
+"""
+
+from __future__ import annotations
+
+import argparse
+import statistics
+import sys
+import time
+from pathlib import Path
+
+import cv2
+import mediapipe as mp
+from mediapipe.tasks.python import BaseOptions, vision
+
+import moodulator
+from control import HandSpeedController, palm_center, palm_height
+
+HERE = Path(__file__).resolve().parent
+MODEL = HERE / "models" / "hand_landmarker.task"
+WINDOW = "moodulator - hand speed"
+MAX_VOLUME = 0.8  # AUD-001: teto conservador; a visão nunca mexe no volume
+
+# Estimativas usadas no resumo de latência (não mensuráveis aqui).
+CAMERA_DELAY_MS = 33.0  # ~1 quadro de exposição + driver
+CORE_LATENCY_MS = 68.0  # comando -> som, medido no core (D-27)
+
+
+def log(msg: str) -> None:
+    print(f"[demo] {msg}", file=sys.stderr, flush=True)
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="Altura da mão controla a velocidade da música.")
+    p.add_argument("--music", required=True, help="arquivo de música (toca em loop)")
+    src = p.add_mutually_exclusive_group()
+    src.add_argument("--camera", type=int, default=0, help="índice da webcam (padrão 0)")
+    src.add_argument("--video", help="arquivo de vídeo no lugar da câmera")
+    p.add_argument("--loop-video", action="store_true", help="recomeça o vídeo no fim")
+    p.add_argument("--timing", action="store_true", help="mede as etapas e mostra resumo")
+    return p.parse_args(argv)
+
+
+def open_source(args):
+    """Abre a câmera ou o vídeo. Devolve (cap, fps) ou (None, motivo)."""
+    if args.video:
+        if not Path(args.video).is_file():
+            return None, f"vídeo não encontrado: {args.video}"
+        cap = cv2.VideoCapture(args.video)
+    else:
+        cap = cv2.VideoCapture(args.camera, cv2.CAP_V4L2)
+        # MJPG (comprimido): menos banda USB que o vídeo cru (YUYV); a maioria
+        # das webcams só dá 30 fps em 640x480 assim. Precisa vir antes do tamanho.
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    if not cap.isOpened():
+        cap.release()
+        what = args.video or f"câmera {args.camera} (/dev/video{args.camera})"
+        return None, f"não consegui abrir {what}"
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    return cap, fps if fps and fps > 1 else 30.0
+
+
+def create_landmarker():
+    opts = vision.HandLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(MODEL)),
+        running_mode=vision.RunningMode.VIDEO,
+        num_hands=1,  # segue uma mão só, de forma estável (FR-004)
+        min_hand_detection_confidence=0.5,
+        min_hand_presence_confidence=0.5,
+        min_tracking_confidence=0.5,
+    )
+    return vision.HandLandmarker.create_from_options(opts)
+
+
+class Timing:
+    """Tempos por etapa (só números, sem imagem) e velocidades pedidas."""
+
+    STAGES = ("read", "detect", "send", "total")
+
+    def __init__(self):
+        self.ms = {s: [] for s in self.STAGES}
+        self.speeds: list[tuple[float, float]] = []  # (t, velocidade)
+
+    def add(self, stage: str, seconds: float) -> None:
+        self.ms[stage].append(seconds * 1000.0)
+
+    def report(self) -> None:
+        print("\n== timing (ms)          p50      p95      max      n")
+        for s in self.STAGES:
+            v = sorted(self.ms[s])
+            if not v:
+                continue
+            p95 = v[min(len(v) - 1, int(0.95 * len(v)))]
+            print(f"   {s:<18} {statistics.median(v):8.1f} {p95:8.1f} {v[-1]:8.1f} {len(v):6d}")
+        tot = self.ms["total"]
+        if tot:
+            p50 = statistics.median(tot)
+            est = CAMERA_DELAY_MS + p50 + CORE_LATENCY_MS
+            print(
+                f"   quadro->comando p50 {p50:.1f} ms (+{CAMERA_DELAY_MS:.0f} câmera, estimado) = "
+                f"{p50 + CAMERA_DELAY_MS:.1f} ms (SC-003: <= 100)"
+            )
+            print(f"   mão->som estimado: {est:.0f} ms (+{CORE_LATENCY_MS:.0f} ms do core, D-27)")
+        # Velocidade em cada segundo inteiro do tempo da fonte (para SC-007).
+        marks, nxt = [], 0.0
+        for t, sp in self.speeds:
+            if t >= nxt:
+                marks.append(f"{sp:.2f}")
+                nxt += 1.0
+        print("   velocidade a cada 1 s:", " ".join(marks))
+
+
+def draw_hud(frame, *, mirror, source_label, center, confidence, ctl, speed, status, notice):
+    h_img, w_img = frame.shape[:2]
+    green, red, white, yellow = (80, 200, 80), (40, 40, 230), (255, 255, 255), (0, 210, 255)
+
+    # Indicador de captura sempre visível (PRIV-002).
+    cv2.circle(frame, (w_img - 150, 28), 9, red, -1)
+    cv2.putText(frame, source_label, (w_img - 135, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, red, 2)
+
+    if center is not None:
+        x, y = center
+        if mirror:
+            x = 1.0 - x
+        cv2.circle(frame, (int(x * w_img), int(y * h_img)), 14, green, 3)
+
+    # Barra de altura à direita: 0 embaixo, 1 em cima.
+    top, bottom, bx = 60, h_img - 30, w_img - 30
+    cv2.rectangle(frame, (bx - 8, top), (bx + 8, bottom), white, 1)
+    level = int(bottom - ctl.height * (bottom - top))
+    cv2.rectangle(frame, (bx - 7, level), (bx + 7, bottom - 1), green, -1)
+
+    lines = [
+        f"hand: {'yes' if ctl.hand_visible else 'NO HAND'}"
+        + (f"  conf {confidence:.2f}" if confidence is not None else ""),
+        f"height {ctl.height:.2f}",
+        f"speed {speed:.2f} (now {status.speed:.2f})",
+        f"player {repr(status.state).split('.')[-1]}",
+        "space: pause/play   q/esc: quit",
+    ]
+    if notice:
+        lines.insert(0, notice)
+    cv2.rectangle(frame, (8, 8), (360, 18 + 26 * len(lines)), (0, 0, 0), -1)
+    for i, text in enumerate(lines):
+        color = yellow if (notice and i == 0) or text.startswith("hand: NO") else white
+        cv2.putText(frame, text, (16, 32 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 1)
+
+
+def run(args) -> int:
+    if not MODEL.is_file():
+        log(f"modelo não encontrado: {MODEL}; rode: bash demo/get_model.sh")
+        return 2
+
+    cap, fps_or_reason = open_source(args)
+    if cap is None:
+        log(fps_or_reason)
+        return 2
+    fps = fps_or_reason
+
+    try:
+        landmarker = create_landmarker()
+    except (OSError, RuntimeError, ValueError) as e:
+        cap.release()
+        log(f"não consegui iniciar o detector de mão: {e}")
+        if "libGLES" in str(e):
+            log("instale a biblioteca do sistema: sudo apt install libgles2")
+        return 2
+
+    try:
+        player = moodulator.Player.open_with(
+            args.music, moodulator.PlayerOptions(max_volume=MAX_VOLUME, looping=True)
+        )
+    except moodulator.MoodulatorError as e:
+        cap.release()
+        landmarker.close()
+        log(f"não consegui abrir a música: {e}")
+        return 2
+
+    timing = Timing() if args.timing else None
+    ctl = HandSpeedController()
+    is_video = args.video is not None
+    mirror = not is_video  # câmera espelhada só na exibição (como um espelho)
+    source_label = "VIDEO" if is_video else "CAMERA ON"
+
+    frame_idx = 0  # vídeo: tempo = quadro / fps (determinístico, SC-007)
+    video_offset = 0.0  # vídeo em loop: o tempo continua crescendo
+    wall0 = time.monotonic()
+    last_ms = -1
+    camera_failed = False
+    device_lost = False
+    speed = 1.0
+
+    player.play()
+    log("rodando; espaço pausa/retoma, q ou Esc sai")
+    try:
+        while True:
+            r0 = time.perf_counter()
+            ok, frame = cap.read()
+            r1 = time.perf_counter()
+
+            if not ok:
+                if is_video:
+                    if not args.loop_video:
+                        log("fim do vídeo")
+                        break
+                    video_offset += frame_idx / fps
+                    frame_idx = 0
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    continue
+                # Câmera travou/sumiu: trata como sem mão e continua tentando.
+                if not camera_failed:
+                    log("câmera parou de entregar quadros; voltando ao normal")
+                    camera_failed = True
+                speed = ctl.update(time.monotonic() - wall0, None)
+                if not device_lost:
+                    player.set_speed(speed)
+                time.sleep(0.03)
+                if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                    break
+                continue
+            if camera_failed:
+                log("câmera voltou")
+                camera_failed = False
+
+            if is_video:
+                t = video_offset + frame_idx / fps
+                frame_idx += 1
+                # Toca o vídeo no ritmo real, como seria ao vivo.
+                ahead = t - (time.monotonic() - wall0)
+                if ahead > 0:
+                    time.sleep(ahead)
+            else:
+                t = time.monotonic() - wall0
+
+            # Início do "quadro -> comando" (depois da espera do vídeo).
+            f0 = time.perf_counter()
+
+            # O MediaPipe exige timestamps estritamente crescentes.
+            ts_ms = max(int(t * 1000), last_ms + 1)
+            last_ms = ts_ms
+
+            d0 = time.perf_counter()
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            result = landmarker.detect_for_video(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts_ms
+            )
+            d1 = time.perf_counter()
+
+            h = center = confidence = None
+            if result.hand_landmarks:
+                hand = result.hand_landmarks[0]
+                h = palm_height(hand)
+                center = palm_center(hand)
+                if result.handedness and result.handedness[0]:
+                    confidence = result.handedness[0][0].score
+
+            speed = ctl.update(t, h)
+            status = player.status()
+            if status.state == moodulator.PlaybackState.DeviceLost:
+                if not device_lost:
+                    log("dispositivo de áudio perdido; parei de enviar comandos")
+                device_lost = True
+            if not device_lost:
+                player.set_speed(speed)
+            s1 = time.perf_counter()
+
+            if timing:
+                timing.add("read", r1 - r0)
+                timing.add("detect", d1 - d0)
+                timing.add("send", s1 - d1)
+                timing.add("total", s1 - f0)
+                timing.speeds.append((t, speed))
+
+            view = cv2.flip(frame, 1) if mirror else frame
+            notice = "DEVICE LOST" if device_lost else None
+            draw_hud(
+                view,
+                mirror=mirror,
+                source_label=source_label,
+                center=center,
+                confidence=confidence,
+                ctl=ctl,
+                speed=speed,
+                status=status,
+                notice=notice,
+            )
+            cv2.imshow(WINDOW, view)
+
+            key = cv2.waitKey(1) & 0xFF
+            if key in (ord("q"), 27):
+                break
+            if key == ord(" "):
+                st = player.status().state
+                if st == moodulator.PlaybackState.Playing:
+                    player.pause()
+                elif st == moodulator.PlaybackState.Paused:
+                    player.play()
+            if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+                break
+    except KeyboardInterrupt:
+        log("Ctrl+C")
+    finally:
+        player.stop()
+        cap.release()
+        landmarker.close()
+        cv2.destroyAllWindows()
+        cv2.waitKey(1)
+
+    if timing:
+        timing.report()
+    return 0
+
+
+def main(argv=None) -> int:
+    return run(parse_args(argv))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
