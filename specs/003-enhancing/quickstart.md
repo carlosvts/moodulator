@@ -34,7 +34,7 @@ Esperado:
 ### T019 (2026-12-15, WSL2 + WSLg/PulseAudio via `libasound2-plugins`, release)
 
 - SC-003: `wait_timeout(1 s)` tocando → `false` em 1000 ms; após `stop` → `true` em 36 ms. **Ok.**
-- SC-004: com `rewind_on_end`, ao fim → `Paused` em 0.0 s; `play()` recomeça de 0. **Ok no estado**; "sem estalo" depende de escuta (pendente, Carlos).
+- SC-004: com `rewind_on_end`, ao fim → `Paused` em 0.0 s; `play()` recomeça de 0. **Ok** (estado e escuta: recomeço sem estalo, Carlos).
 - SC-005: todas as linhas da lib no stderr com `MOODULATOR[WARN]: ` / `MOODULATOR[ERR]: `; avisos únicos (100× `set_volume(2.0)` → 1 aviso; `seek(99999)` → 1; comando após `stop` → 1). **Ok.**
 - Escuta (Carlos, 2026-12-15): `control_demo` e `speed_sweep` sem picotes nem estouros.
 - SC-006: `speed_sweep` 3×, pior chamada 62,7 µs / 7,4 µs / 71,8 µs (≤ 1 ms). **Ok.**
@@ -46,4 +46,3 @@ Esperado:
 
 - T017: desligar o fone Bluetooth 10× → tempo de detecção.
 - T018: 1 h no alto-falante → 0 `DeviceLost`.
-- T019: só falta ouvir o rewind (sem estalo) — o resto está acima.

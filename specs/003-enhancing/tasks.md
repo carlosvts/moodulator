@@ -43,7 +43,7 @@
 
 - [ ] T017 [HRI:TIM-001] [HRI:FAIL-001] [HRI:EVAL-001] [HRI:EVAL-002] [HRI:EVAL-003] **Manual (Carlos)**: desligar o fone Bluetooth no meio do `control_demo` 10×; anotar tempo de detecção (≤ 1 s, SC-001) e se o sistema só trocou a rota, em `specs/003-enhancing/quickstart.md`
 - [ ] T018 [HRI:FAIL-002] **Manual (Carlos)**: 1 h com alto-falante, pausando/retomando: 0 `DeviceLost` (SC-002), em `specs/003-enhancing/quickstart.md`
-- [ ] T019 [HRI:TIM-003] [HRI:CTRL-001] [HRI:CTRL-002] [HRI:SIG-002] Rodar `control_demo`: `wait_timeout` ±50 ms (SC-003), rewind ok (SC-004), 100% das linhas da lib com prefixo (SC-005); `speed_sweep` pior chamada ≤ 1 ms (SC-006); registrar em `specs/003-enhancing/quickstart.md`
+- [X] T019 [HRI:TIM-003] [HRI:CTRL-001] [HRI:CTRL-002] [HRI:SIG-002] Rodar `control_demo`: `wait_timeout` ±50 ms (SC-003), rewind ok (SC-004), 100% das linhas da lib com prefixo (SC-005); `speed_sweep` pior chamada ≤ 1 ms (SC-006); registrar em `specs/003-enhancing/quickstart.md`
 - [X] T020 [HRI:PRIV-001] [HRI:PRIV-002] [HRI:PRIV-003] [HRI:SAFE-003] [HRI:AUD-004] [HRI:AUD-005] [HRI:AUD-006] Confirmar n/a / inalterado (sem dados de pessoas, sem inferência, mensagens só no stderr local) em `specs/003-enhancing/quickstart.md`
 - [X] T021 [HRI:SAFE-001] [HRI:SAFE-002] [HRI:AUD-001] [HRI:AUD-002] [HRI:AUD-003] Testes do 002 (teto, rampas, fades) + T014 passando em `cargo test`
 
