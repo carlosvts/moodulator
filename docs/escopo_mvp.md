@@ -28,7 +28,7 @@ Escolhida primeiro: **filtro de timbre** (`specs/006-...`). As demais ficam aqui
 - Ideias futuras (fora do 010): detector de expressão/emoção (com cuidado de privacidade e incerteza), várias máquinas sincronizadas, estados aprendidos.
 - Nó ROS 2 expondo o player (tópicos/serviços).
 - Novas demos: presença/distância, gesto → timbre, expressão → BPM (esta infere emoção: princípio III).
-- CI (GitHub Actions) + wheel manylinux + PyPI (D-38; exige licença).
+- CI (GitHub Actions) + wheels manylinux x86_64/aarch64 em Releases privadas: **feito**, `specs/011-release-infra` (D-48). Ainda fora: PyPI, repositório público e licença.
 - Windows/macOS (D-33).
 
 ## Fora do projeto

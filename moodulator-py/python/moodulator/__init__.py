@@ -5,6 +5,19 @@ reexporta tudo dele, então ``import moodulator`` funciona como sempre. A
 máquina de estados de humor fica em ``moodulator.mood`` (spec 010, D-47).
 """
 
+try:
+    from . import _core  # noqa: F401
+except ImportError as e:
+    # Sem a ALSA do sistema o erro seria só "libasound.so.2: cannot open shared
+    # object file"; repetimos dizendo o que instalar (spec 011, FAIL-003).
+    if "libasound" in str(e):
+        raise ImportError(
+            "o moodulator precisa da biblioteca de áudio ALSA do sistema "
+            "(libasound.so.2): sudo apt install libasound2 (Ubuntu/Debian; "
+            "libasound2t64 no 24.04+) ou sudo dnf install alsa-lib (Fedora)"
+        ) from e
+    raise
+
 from ._core import (
     COMPRESSION_MAX,
     COMPRESSION_MIN,

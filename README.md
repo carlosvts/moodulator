@@ -7,6 +7,10 @@
   Built for human-robot interaction: let a camera, a gesture or a robot change the music while it plays.
 </p>
 
+<p align="center">
+  <a href="https://github.com/carlosvts/moodulator/actions/workflows/ci.yml"><img src="https://github.com/carlosvts/moodulator/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
 ---
 
 **moodulator** (*mood* + *modulate*) plays an audio file and lets you change its **speed without changing its pitch**, its volume and its position, live, from Rust or Python. Every control call returns immediately (well under a millisecond) and the change is applied with a smooth ramp, so you can call it from a computer-vision loop on every frame.
@@ -34,7 +38,9 @@ Linux only for now (x86_64), via ALSA/PulseAudio/PipeWire.
 
 ## Quick start (Python)
 
-You need Rust, Python ≥ 3.10 and the ALSA headers (`libasound2-dev` on Ubuntu/Debian, `alsa-lib-devel` on Fedora).
+**Without Rust:** download the wheel for your machine (`x86_64` or `aarch64`) from the latest GitHub Release and `pip install` it; you only need Python ≥ 3.10 and the system ALSA library. Step by step (in Portuguese): [`moodulator-py/README.md`](moodulator-py/README.md#instalar-a-partir-da-release-sem-rust).
+
+**From source**, you need Rust, Python ≥ 3.10 and the ALSA headers (`libasound2-dev` on Ubuntu/Debian, `alsa-lib-devel` on Fedora).
 
 ```sh
 git clone git@github.com:carlosvts/moodulator.git && cd moodulator
@@ -135,5 +141,7 @@ Milestones 1–5 are done: playback, real-time time-stretch, control API, Python
 cargo fmt --all --check && cargo clippy --all-targets && cargo test
 pytest moodulator-py/tests demo/tests
 ```
+
+CI runs the same checks on every push to `main` and on every pull request; a `vX.Y.Z` tag builds and verifies the Linux wheels and publishes a GitHub Release. How to cut a release: [`docs/lancamento.md`](docs/lancamento.md).
 
 Built with [cpal](https://github.com/RustAudio/cpal), [symphonia](https://github.com/pdeljanov/Symphonia), [PyO3](https://pyo3.rs) and [maturin](https://www.maturin.rs). Logo font: [Fredoka](https://github.com/hafontia/Fredoka-One) (SIL OFL 1.1), converted to outlines.

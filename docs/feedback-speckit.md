@@ -49,3 +49,8 @@ Observações coletadas ao usar o `speckit-hri` no moodulator.
 
 - O template de tasks assume que tudo vira código numa linguagem só; aqui a feature é Python dentro de um pacote Rust, e a primeira tarefa (layout misto do maturin) é pré-requisito de todas as outras. Funcionou bem como "Setup", mas o template não sugere uma checagem de "nada quebrou" depois de mexer no empacotamento (fiz à mão: pytest + wheel num venv novo).
 - Critério de tempo "pior caso ≤ 1 ms" em Python no WSL é sensível a preempção do sistema; a spec poderia dizer como medir (ex.: menor de N execuções por quadro, ou p99) para não depender de interpretação na implementação.
+
+## 011 (infraestrutura)
+
+- Feature sem pessoas sensoriadas: quase toda a seção HRI vira "não se aplica" com justificativa. O kit poderia ter um perfil "infra/build" com subseções enxutas, em vez de exigir AUD-001..006 um a um.
+- Parte da validação só acontece depois de push/tag (efeito externo, precisa de aprovação). O template de tasks não distingue tarefas "locais" de "com efeito externo"; marquei na mão ("aprovação do Carlos").

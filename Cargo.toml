@@ -1,6 +1,6 @@
 [package]
 name = "moodulator"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
 [dependencies]
@@ -12,3 +12,8 @@ symphonia = { version="0.6.1", features=["mp3"] }
 [workspace]
 members = ["moodulator-py"]
 default-members = ["."]
+
+# Versão única do projeto (D-48): os dois crates e a wheel herdam daqui.
+# Para lançar, suba este número e crie a tag vX.Y.Z igual (docs/lancamento.md).
+[workspace.package]
+version = "0.1.0"
