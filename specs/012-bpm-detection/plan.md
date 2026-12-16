@@ -60,7 +60,7 @@ A confiança é o coeficiente de autocorrelação no período escolhido, e abaix
 
 ## Constitution Check
 
-- **I. Wellbeing & Safety** — pass: o pedido de BPM continua limitado à faixa de velocidade 0,5–2,0 (SAFE-001); sem mudança de nível (AUD-001).
+- **I. Wellbeing & Safety** — pass: o pedido de BPM continua limitado à faixa de velocidade 0,25–4,0 (SAFE-001); sem mudança de nível (AUD-001).
 - **II. Privacy & Consent** — pass: só analisa o arquivo, localmente; nada sai do processo (PRIV-001..003).
 - **III. Inferred State Uncertain** — pass: o BPM é uma estimativa com confiança; abaixo do limiar fica desconhecido e nunca é inventado (SAFE-002, FAIL-001).
 - **IV. Explicit Signal Contracts** — pass: origem, confiança, limiar e regra de metade/dobro em `contracts/api.md`.
@@ -122,7 +122,7 @@ Sem violações.
 | Envelope | amostras, mono | fluxo espectral, ~86–94 valores/s | `tempo` | SIG-001 |
 | Estimativa | envelope | BPM 60–200 + confiança 0..1 (uma vez) | `tempo` | SIG-001 |
 | Decisão | estimativa + `options.bpm` | `BpmSource` + BPM original (ou nenhum) | `player::open_with` | SIG-001 |
-| Comando | `set_bpm(alvo)` | `set_speed(alvo/original)`, limitado 0,5–2,0 | `player` (existente) | SIG-002 |
+| Comando | `set_bpm(alvo)` | `set_speed(alvo/original)`, limitado 0,25–4,0 | `player` (existente) | SIG-002 |
 
 **Missing / out-of-range handling**:
 - Menos de 10 s com som, confiança < limiar ou valor não finito → `Unknown`.
@@ -147,12 +147,12 @@ Sem violações.
 | Sem pulso claro | confiança < limiar | `Unknown` | informar `bpm` ou usar `set_speed` | aviso único + status + erro | FAIL-001, FAIL-003 |
 | Curto demais | < 10 s com som | `Unknown` | idem | idem | FAIL-001 |
 | Valor inválido | não finito | `Unknown` | idem | idem | FAIL-001 |
-| Metade/dobro errado | só o usuário percebe | velocidade errada dentro de 0,5–2,0 | informar `bpm` | origem "Detected" + confiança no status | FAIL-002 |
+| Metade/dobro errado | só o usuário percebe | velocidade errada dentro de 0,25–4,0 | informar `bpm` | origem "Detected" + confiança no status | FAIL-002 |
 
 ### Safety Enforcement *(SAFE-xxx)*
 
 - **Where limits are enforced**: no limite de velocidade do `player`/`engine`, que é independente da estimativa (SAFE-001).
-- **Limit values**: velocidade 0,5–2,0 (D-40); BPM detectado só em 60–200.
+- **Limit values**: velocidade 0,25–4,0 (`SPEED_MIN..SPEED_MAX`); BPM detectado só em 60–200.
 - **How verified**:
   - Teste: `set_bpm` com BPM detectado e alvos extremos → velocidade limitada.
   - Testes sintéticos de "nunca inventar" (SC-002, SAFE-002).

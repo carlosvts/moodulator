@@ -22,6 +22,7 @@ The core does audio only. Deciding *what* to do (reacting to a face, a hand, a r
 ## Features
 
 - **Time-stretch in real time** (WSOLA): speed 0.25× to 4×, same pitch; or set a target BPM.
+- **Automatic BPM detection**: when you don't pass the original BPM, the library estimates it while opening the file (one global tempo, 60–200 BPM, with a confidence 0..1), so `set_bpm` just works. It never guesses: without a clear pulse (speech, ambient sound) the BPM stays unknown and you get one warning. It may pick half or double the real tempo (it prefers values near 120); pass `bpm` to override. `status()` shows `bpm_source` (`Given`/`Detected`/`Unknown`) and `bpm_confidence`.
 - **Tone filter** in real time: one `tone` knob from -1 (muffled, low-pass) through 0 (original) to +1 (thin/bright, high-pass), plus resonance for a "wah" sound. Gain is compensated, so it never goes above the volume ceiling.
 - **Pitch shift** in real time: pitch ratio 0.5 to 2.0 (±12 semitones) without changing the speed; works together with time-stretch (if the two can't both be met, speed wins). Own windowed-sinc resampler with anti-aliasing; pitch 1.0 is bit-for-bit the original.
 - **Reverb** in real time: one knob from 0 (dry, bit-for-bit original) to 1 (big hall, ~3.5 s tail). Own 8-line feedback delay network; level-compensated and never above the volume ceiling. Pause freezes the tail, seek clears it, and at the end of the song the tail rings out.

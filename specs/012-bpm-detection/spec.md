@@ -152,7 +152,7 @@ Quem usa a lib pelo Python vê a mesma informação (BPM, origem, confiança) no
 ### Failure & Degradation *(Principles III, VI)*
 
 - **FAIL-001**: Sem pulso claro, curto demais ou estimativa inválida → BPM desconhecido, nunca valor inventado (FR-004, FR-010).
-- **FAIL-002**: Uma estimativa errada (ex.: metade/dobro) leva no máximo a uma velocidade errada dentro dos limites de hoje (0,5–2,0), reversível; o usuário corrige informando o BPM.
+- **FAIL-002**: Uma estimativa errada (ex.: metade/dobro) leva no máximo a uma velocidade errada dentro dos limites de hoje (0,25–4,0), reversível; o usuário corrige informando o BPM.
 - **FAIL-003**: A pessoa percebe a degradação pelo aviso `MOODULATOR[WARN]`, pela origem e confiança no status e pela mensagem do erro.
 
 ### Privacy & Consent *(Principle II)*
@@ -168,7 +168,7 @@ Quem usa a lib pelo Python vê a mesma informação (BPM, origem, confiança) no
 
 ### Safety Limits *(Principle I)*
 
-- **SAFE-001**: Pedido de BPM com BPM estimado continua limitado à faixa de velocidade de hoje (0,5–2,0), independente da estimativa.
+- **SAFE-001**: Pedido de BPM com BPM estimado continua limitado à faixa de velocidade de hoje (0,25–4,0), independente da estimativa.
 - **SAFE-002**: A estimativa nunca é apresentada como certa: sempre vem com origem e confiança.
 
 ### Evaluation with People *(Principle VIII)*

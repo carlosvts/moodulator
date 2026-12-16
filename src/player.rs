@@ -1,5 +1,5 @@
 // src/player.rs
-//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter; tom: specs/007-pitch-shift; reverb: specs/008-reverb; limitador e compressão: specs/009-limiter-compressor.
+//! API pública de reprodução (marco 3). Spec: specs/002-control-api; timbre: specs/006-tone-filter; tom: specs/007-pitch-shift; reverb: specs/008-reverb; limitador e compressão: specs/009-limiter-compressor; detecção de BPM: specs/012-bpm-detection.
 //! Decisões: D-16 a D-26. Contrato: specs/002-control-api/contracts/rust-api.md.
 //!
 //! Nada aqui bloqueia, exceto `open` (decodifica o arquivo) e `wait`.
@@ -14,6 +14,7 @@ use crate::resample::effective_target;
 pub use crate::resample::{PITCH_MAX, PITCH_MIN};
 pub use crate::reverb::{REVERB_MAX, REVERB_MIN};
 use crate::stretch::{Speed, Wsola};
+use crate::tempo::{self, CONFIDENCE_THRESHOLD, TempoEstimate};
 use cpal::{
     ErrorKind,
     SampleFormat::F32,
@@ -79,12 +80,25 @@ impl PlaybackState {
     }
 }
 
+/// De onde veio o BPM original da música (012, D-52).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BpmSource {
+    /// Informado em [`PlayerOptions::bpm`]: vale sempre, sem estimativa.
+    Given,
+    /// Estimado ao abrir, com confiança suficiente. Pode errar por metade ou
+    /// dobro; para corrigir, informe `bpm`.
+    Detected,
+    /// Não informado e sem confiança suficiente: `set_bpm` dá `BpmUnknown`.
+    Unknown,
+}
+
 /// Opções de criação do player.
 #[derive(Clone, Debug)]
 pub struct PlayerOptions {
     /// Teto de volume, 0.0..=4.0. 1.0 = nível do arquivo.
     pub max_volume: f32,
-    /// BPM original da música, se conhecido. Habilita `set_bpm`.
+    /// BPM original da música, se conhecido. Sem ele, a lib estima o BPM ao
+    /// abrir (012); informado, ele sempre vence a estimativa.
     pub bpm: Option<f32>,
     /// Repetir a música ao chegar no fim.
     pub looping: bool,
@@ -139,8 +153,13 @@ pub struct Status {
     /// Volume efetivo.
     pub volume: f32,
     pub max_volume: f32,
-    /// BPM atual (original × velocidade), se o BPM original foi informado.
+    /// BPM atual (original × velocidade), se o BPM original é conhecido
+    /// (informado ou detectado; ver `bpm_source`).
     pub bpm: Option<f32>,
+    /// De onde veio o BPM original.
+    pub bpm_source: BpmSource,
+    /// Confiança da estimativa, 0..1; `None` quando o BPM foi informado.
+    pub bpm_confidence: Option<f32>,
     /// Erros reportados pelo stream de áudio.
     pub stream_errors: u64,
     /// Tamanho do último buffer do dispositivo, em frames.
@@ -191,6 +210,8 @@ pub struct Status {
 /// Uma música aberta e seu controle. `Send + Sync`: pode ser usado de qualquer thread.
 pub struct Player {
     shared: Arc<Shared>,
+    bpm_source: BpmSource,
+    bpm_confidence: Option<f32>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -205,6 +226,18 @@ impl Player {
         validate(&options)?;
         let audio = load_music(path)?;
 
+        // BPM original (012): o informado vence; senão, estima uma vez, aqui,
+        // antes de existir o stream (nada disso roda no callback de áudio).
+        let (bpm, bpm_source, bpm_confidence) = resolve_bpm(options.bpm, || {
+            tempo::estimate(&audio.samples, audio.sample_rate, audio.channel_count)
+        });
+        if bpm_source == BpmSource::Unknown {
+            warn!(
+                "BPM not detected (confidence {:.2} < {CONFIDENCE_THRESHOLD:.2}); pass `bpm` in PlayerOptions to use set_bpm",
+                bpm_confidence.unwrap_or(0.0)
+            );
+        }
+
         let channels = audio.channel_count.max(1);
         let frames = audio.samples.len() / channels;
         let duration = frames as f64 / audio.sample_rate as f64;
@@ -212,7 +245,7 @@ impl Player {
             audio.sample_rate,
             duration,
             options.max_volume,
-            options.bpm,
+            bpm,
             options.looping,
             options.rewind_on_end,
         ));
@@ -247,6 +280,8 @@ impl Player {
 
         Ok(Player {
             shared,
+            bpm_source,
+            bpm_confidence,
             thread: Mutex::new(Some(handle)),
         })
     }
@@ -311,7 +346,9 @@ impl Player {
         }
     }
 
-    /// Andamento em BPM. Só funciona se `bpm` foi informado nas opções.
+    /// Andamento em BPM: velocidade = `bpm` / BPM original (informado ou
+    /// detectado), com os limites de `set_speed`. Com BPM desconhecido
+    /// (`BpmSource::Unknown`) dá `BpmUnknown` e nada muda.
     pub fn set_bpm(&self, bpm: f32) -> Result<(), MoodError> {
         let original = self.shared.bpm.ok_or(MoodError::BpmUnknown)?;
         self.set_speed(bpm / original);
@@ -488,6 +525,8 @@ impl Player {
             volume: s.volume_now.load(),
             max_volume: s.max_volume,
             bpm: s.bpm.map(|b| b * speed),
+            bpm_source: self.bpm_source,
+            bpm_confidence: self.bpm_confidence,
             stream_errors: s.stream_errors.load(Ordering::Relaxed),
             buffer_frames: s.buffer_frames.load(Ordering::Relaxed),
             latency_ms: if latency.is_nan() {
@@ -543,6 +582,24 @@ impl Drop for Player {
             let _ = h.join();
         }
     }
+}
+
+/// BPM informado ou estimativa -> (BPM original, origem, confiança).
+/// O informado vence e a estimativa nem roda.
+fn resolve_bpm(
+    given: Option<f32>,
+    estimate: impl FnOnce() -> TempoEstimate,
+) -> (Option<f32>, BpmSource, Option<f32>) {
+    if let Some(b) = given {
+        return (Some(b), BpmSource::Given, None);
+    }
+    let e = estimate();
+    let source = if e.bpm.is_some() {
+        BpmSource::Detected
+    } else {
+        BpmSource::Unknown
+    };
+    (e.bpm, source, Some(e.confidence))
 }
 
 fn validate(options: &PlayerOptions) -> Result<(), MoodError> {
@@ -747,6 +804,43 @@ fn build_stream(audio: RawAudio, shared: &Arc<Shared>) -> Result<cpal::Stream, M
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_bpm_wins_without_estimating() {
+        let got = resolve_bpm(Some(90.0), || panic!("não deve estimar"));
+        assert_eq!(got, (Some(90.0), BpmSource::Given, None));
+    }
+
+    #[test]
+    fn confident_estimate_is_detected() {
+        let est = TempoEstimate {
+            bpm: Some(128.0),
+            confidence: 0.8,
+        };
+        assert_eq!(
+            resolve_bpm(None, || est),
+            (Some(128.0), BpmSource::Detected, Some(0.8))
+        );
+    }
+
+    #[test]
+    fn unconfident_estimate_is_unknown() {
+        let est = TempoEstimate {
+            bpm: None,
+            confidence: 0.1,
+        };
+        assert_eq!(
+            resolve_bpm(None, || est),
+            (None, BpmSource::Unknown, Some(0.1))
+        );
+    }
+
+    #[test]
+    fn bpm_unknown_message_explains_detection() {
+        let msg = MoodError::BpmUnknown.to_string();
+        assert!(msg.contains("not detected with confidence"), "{msg}");
+        assert!(msg.contains("pass `bpm` in PlayerOptions"), "{msg}");
+    }
 
     #[test]
     fn player_is_send_and_sync() {

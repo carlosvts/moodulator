@@ -18,7 +18,7 @@
 
 Escolhida primeiro: **filtro de timbre** (`specs/006-...`). As demais ficam aqui até o Carlos escolher:
 
-- Detecção automática de BPM (para `set_bpm` sem informar o BPM original).
+- Detecção automática de BPM (para `set_bpm` sem informar o BPM original): **feito**, `specs/012-bpm-detection` (D-52).
 - Pitch shift (mudar o tom sem mudar a velocidade): **feito**, `specs/007-pitch-shift` (D-44).
 - Reverb (um botão, segunda mão na demo): **feito**, `specs/008-reverb` (D-45).
 - Limitador sempre ligado + compressão opcional: **feito**, `specs/009-limiter-compressor` (D-46); substituiu o clamp da soma seco+molhado do reverb.

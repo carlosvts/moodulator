@@ -6,12 +6,19 @@ edition = "2024"
 [dependencies]
 cpal = "0.18.2"
 symphonia = { version="0.6.1", features=["mp3"] }
+# FFT para a detecção de BPM (012, D-52).
+rustfft = "6"
 
 # O core é o pacote da raiz; o binding Python fica em moodulator-py/ (D-35, D-39).
 # default-members = ["."]: `cargo test`/`cargo clippy` na raiz só olham o core (sem Python).
 [workspace]
 members = ["moodulator-py"]
 default-members = ["."]
+
+# A FFT fica otimizada também em debug: os testes da detecção de BPM (012)
+# analisam vários segundos de áudio e ficariam lentos sem isso.
+[profile.dev.package.rustfft]
+opt-level = 3
 
 # Versão única do projeto (D-48): os dois crates e a wheel herdam daqui.
 # Para lançar, suba este número e crie a tag vX.Y.Z igual (docs/lancamento.md).

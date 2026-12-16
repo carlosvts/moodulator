@@ -41,13 +41,24 @@ class PlaybackState:
         """Stopped, Finished e DeviceLost são terminais: comandos são ignorados."""
 
 @final
+class BpmSource:
+    """De onde veio o BPM original (012). Compare com ==."""
+
+    Given: BpmSource
+    """Informado em PlayerOptions(bpm=...)."""
+    Detected: BpmSource
+    """Estimado ao abrir, com confiança suficiente (pode errar por metade/dobro)."""
+    Unknown: BpmSource
+    """Sem BPM: set_bpm levanta BpmUnknownError."""
+
+@final
 class PlayerOptions:
     """Opções de criação do player (padrões do core)."""
 
     max_volume: float
     """Teto de volume, 0.0..=4.0 (1.0 = nível do arquivo). Padrão 1.0."""
     bpm: Optional[float]
-    """BPM original, se conhecido; habilita set_bpm. Padrão None."""
+    """BPM original, se conhecido. None: a lib estima ao abrir (012). Padrão None."""
     looping: bool
     """Repetir ao chegar no fim. Padrão False."""
     rewind_on_end: bool
@@ -103,7 +114,13 @@ class Status:
     def max_volume(self) -> float: ...
     @property
     def bpm(self) -> Optional[float]:
-        """BPM original × velocidade, se conhecido."""
+        """BPM original × velocidade, se conhecido (informado ou detectado)."""
+    @property
+    def bpm_source(self) -> BpmSource:
+        """De onde veio o BPM original."""
+    @property
+    def bpm_confidence(self) -> Optional[float]:
+        """Confiança da estimativa, 0..1; None quando o BPM foi informado."""
     @property
     def stream_errors(self) -> int: ...
     @property
@@ -186,7 +203,10 @@ class Player:
     def set_speed(self, speed: float) -> None:
         """Velocidade (1.0 = original), 0.25..=4.0. Fora da faixa: limita e avisa."""
     def set_bpm(self, bpm: float) -> None:
-        """Velocidade pelo BPM. Raises BpmUnknownError sem bpm nas opções."""
+        """Velocidade = bpm / BPM original (informado ou detectado).
+
+        Raises BpmUnknownError quando o BPM não foi informado nem detectado com confiança.
+        """
     def set_volume(self, volume: float) -> None:
         """Volume, 0.0..=max_volume, rampa de ~200 ms."""
     def set_tone(self, tone: float) -> None:
@@ -231,7 +251,7 @@ class DeviceError(MoodulatorError):
     """Sem saída de áudio, configuração não suportada ou falha no stream."""
 
 class BpmUnknownError(MoodulatorError):
-    """set_bpm chamado sem bpm nas PlayerOptions."""
+    """set_bpm sem BPM original: não informado e não detectado com confiança."""
 
 class InvalidOptionError(MoodulatorError):
     """Opção inválida em PlayerOptions."""

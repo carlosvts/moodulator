@@ -62,6 +62,20 @@ player.stop()
 
 Num loop (ex.: de visão computacional), é só chamar `set_speed`/`set_volume` a cada frame: as chamadas voltam na hora e a música muda com rampa suave.
 
+## BPM automático
+
+```python
+p = moodulator.Player.open("musica.mp3")   # sem bpm: a lib estima ao abrir
+s = p.status()
+print(s.bpm, s.bpm_source, s.bpm_confidence)   # ex.: 108.1 BpmSource.Detected 0.44
+p.set_bpm(120)                                   # velocidade = 120 / 108.1
+```
+
+- Um BPM global por música, entre 60 e 200, com confiança de 0 a 1.
+- Sem pulso claro (fala, som ambiente, silêncio, menos de 10 s), o BPM fica `Unknown`: um aviso `MOODULATOR[WARN]` e `set_bpm` levanta `BpmUnknownError`. Nunca inventa um valor.
+- Pode errar por metade ou dobro (ex.: 70 vs 140; prefere o mais perto de 120). Para corrigir, informe: `PlayerOptions(bpm=140)`. O informado sempre vence e pula a análise.
+- Custa ~0,1–0,4 s a mais ao abrir uma música de alguns minutos.
+
 ## O que existe
 
 | Chamada | O que faz |
@@ -70,7 +84,7 @@ Num loop (ex.: de visão computacional), é só chamar `set_speed`/`set_volume` 
 | `play()`, `pause()`, `stop()` | transporte (`stop` é definitivo) |
 | `wait(timeout=None)` | espera terminar; `True` se terminou; Ctrl+C interrompe |
 | `set_speed(x)` | 1.0 = original, 0.25 a 4.0 |
-| `set_bpm(bpm)` | precisa de `PlayerOptions(bpm=...)` |
+| `set_bpm(bpm)` | velocidade = bpm / BPM original. Sem `PlayerOptions(bpm=...)`, a lib estima o BPM ao abrir (`status().bpm_source`, `status().bpm_confidence`); sem pulso claro ele fica desconhecido |
 | `set_volume(v)` | 0.0 a `max_volume` |
 | `set_tone(x)` | -1.0 a 1.0 (0 = original), rampa de 200 ms |
 | `set_resonance(q)` | 0.707 a 4.0; nunca passa do teto de volume |
@@ -137,7 +151,7 @@ Todos herdam de `md.MoodulatorError`:
 | `FileError` | arquivo não existe ou não abre |
 | `FormatError` | formato não suportado / não é áudio |
 | `DeviceError` | sem saída de áudio ou falha do dispositivo |
-| `BpmUnknownError` | `set_bpm` sem `bpm` nas opções |
+| `BpmUnknownError` | `set_bpm` sem BPM original (não informado e não detectado com confiança) |
 | `InvalidOptionError` | opção inválida (ex.: `max_volume=10`) |
 
 Mais exemplos: `moodulator-py/examples/control_demo.py`. Ajuda dentro do Python: `help(md.Player)`.

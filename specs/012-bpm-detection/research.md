@@ -5,9 +5,10 @@
 - **Decision** (Carlos, 2026-12-16): implementação própria do método clássico, com uma dependência nova, **`rustfft`** (FFT em Rust puro, MIT/Apache, 6.x). Passos:
   1. **Mono**: média dos canais.
   2. **Envelope de ataques (fluxo espectral)**:
-     - janela Hann de 2048 amostras, passo de 512 amostras: ~86 envelopes/s a 44,1 kHz e ~94/s a 48 kHz;
+     - janela Hann de ~93 ms (4096 amostras a 44,1/48 kHz; potência de 2 mais próxima), passo de 512 amostras: ~86 envelopes/s a 44,1 kHz e ~94/s a 48 kHz. *Implementação*: começou com 2048 (46 ms), mas um acorde parado dava BPM falso pelo batimento entre notas próximas; 93 ms é o tamanho do librosa;
      - magnitude comprimida `ln(1 + 1000·|X|)`;
-     - diferença positiva entre quadros, somada nos bins de 30 Hz a 8 kHz.
+     - diferença positiva entre quadros (só subidas acima de 0,05), somada nos bins de 30 Hz a 8 kHz;
+     - *Implementação*: **piso de 5 por quadro** na soma. Um acorde sustentado ainda dá até ~2,5 por quadro (batimento); numa música real a mediana é ~28. Sem o piso, o acorde parado virava "101 BPM" com confiança 0,7.
   3. **Limpeza do envelope**: subtrai a média móvel (~0,5 s) e zera os valores negativos. Assim sobra só o "pulso", sem o volume geral.
   4. **Autocorrelação** do envelope nos atrasos que correspondem a 30–400 BPM. A faixa larga serve para comparar candidatos de metade e dobro.
   5. **Peso por andamento (R2)**: a nota de cada BPM é a autocorrelação vezes `w(bpm)`. O escolhido é o máximo dentro de 60–200 BPM.
@@ -39,9 +40,20 @@
 - **Decision**: a confiança é o **coeficiente de autocorrelação** do envelope limpo no atraso escolhido, `acf(lag*) / acf(0)`, limitado a 0..1.
   - Clique regular dá ~1; ruído, tom contínuo ou fala dão perto de 0.
   - Silêncio deixa `acf(0) = 0`, então a confiança é 0.
-- **Limiar inicial**: **0,30**. Ele é calibrado na implementação com as faixas sintéticas (SC-001, SC-002) e com as músicas do Carlos (SC-003). O valor final fica registrado aqui, nesta seção.
+- **Limiar**: **0,30** (mantido após a calibração do T020, 2026-12-16). Confianças medidas:
+
+  | Sinal | Confiança |
+  |---|---|
+  | ruído branco | 0,07–0,10 |
+  | seno, acorde parado, silêncio | 0 |
+  | `i-wish-you-love.mp3` | 0,44 (108,1 BPM) |
+  | 100 → 140 BPM no meio | 0,54 (escolhe 140) |
+  | cliques 60–200 BPM | 0,95–0,99 |
+
+  As músicas do Carlos (SC-003) podem pedir ajuste; se mudar, atualizar aqui e no `contracts/api.md`.
 - **Regras extras**:
-  - Menos de **10 s** de áudio com som (acima de −60 dBFS RMS por quadro) → desconhecido.
+  - Menos de **10 s** do primeiro ao último trecho com som (blocos acima de −60 dBFS RMS) → desconhecido. *Implementação*: contar só os blocos com som falhava em cliques esparsos (pausas entre batidas); vale o intervalo entre o primeiro e o último.
+  - Estimativa até 3 % fora de 60–200 (ex.: 59,8) fica no limite da faixa.
   - Valor não finito em qualquer passo → desconhecido (FR-010).
 - **Rationale**: a confiança é simples de explicar ("quanto o pulso se repete com esse período"). Andamento que varia espalha o pico e baixa a confiança, o que dá "desconhecido" (edge case da spec).
 - **Alternative**: proeminência do pico (pico ÷ mediana). É mais sensível ao tamanho da faixa de atrasos e mais difícil de explicar.
@@ -51,7 +63,7 @@
 - **Decision**:
   - Roda em `Player::open_with`, logo depois de `load_music` e antes de abrir o stream, na thread de quem chamou. Usa as amostras já decodificadas e não copia a música, porque a análise lê o `Vec` por referência.
   - Só roda quando `options.bpm` é `None`.
-- **Custo estimado**: uma música de 4 min a 44,1 kHz são ~20,7 mil FFTs de 2048 pontos. Em release, isso dá algumas dezenas de ms; a autocorrelação direta (O(n·L)) leva ~20 mil × ~600 atrasos ≈ 12 M multiplicações, também na casa de ms. Fica bem abaixo de 1 s (SC-004).
+- **Custo medido** (WSL, release): 4 min de cliques estéreo a 44,1 kHz → **~0,40 s** (teste `tempo_perf_4min`); `i-wish-you-love.mp3` (2,6 min, 48 kHz) → +150–280 ms na abertura (`examples/bpm.rs`). A autocorrelação direta é barata (~160 atrasos), então não foi preciso fazê-la por FFT.
   - Se a medição passar de 0,5 s, a autocorrelação passa a ser feita por FFT.
 - **Memória**: o envelope tem ~20 mil `f32` (~80 KB), alocados só durante a abertura.
 - **Tempo real**: o callback não muda (FR-001, AUD-003).

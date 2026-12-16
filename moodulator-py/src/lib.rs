@@ -44,7 +44,7 @@ create_exception!(
     moodulator,
     BpmUnknownError,
     MoodulatorError,
-    "set_bpm chamado sem `bpm` nas PlayerOptions."
+    "set_bpm sem BPM original: não informado nas PlayerOptions e não detectado com confiança."
 );
 create_exception!(
     moodulator,
@@ -118,6 +118,32 @@ impl PlaybackState {
     fn is_terminal(&self) -> bool {
         // A regra é a do core; aqui só convertemos.
         core::PlaybackState::from(*self).is_terminal()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// BpmSource (012)
+// ---------------------------------------------------------------------------
+
+/// De onde veio o BPM original. Compare com `==`, ex.: `s.bpm_source == BpmSource.Detected`.
+#[pyclass(eq, frozen, name = "BpmSource", module = "moodulator")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BpmSource {
+    /// Informado em `PlayerOptions(bpm=...)`.
+    Given,
+    /// Estimado ao abrir, com confiança suficiente (pode errar por metade/dobro).
+    Detected,
+    /// Sem BPM: `set_bpm` levanta `BpmUnknownError`.
+    Unknown,
+}
+
+impl From<core::BpmSource> for BpmSource {
+    fn from(s: core::BpmSource) -> Self {
+        match s {
+            core::BpmSource::Given => Self::Given,
+            core::BpmSource::Detected => Self::Detected,
+            core::BpmSource::Unknown => Self::Unknown,
+        }
     }
 }
 
@@ -238,8 +264,12 @@ struct Status {
     /// Volume efetivo (com rampa).
     volume: f32,
     max_volume: f32,
-    /// BPM original × velocidade, se o BPM original for conhecido.
+    /// BPM original × velocidade, se o BPM original for conhecido (informado ou detectado).
     bpm: Option<f32>,
+    /// De onde veio o BPM original.
+    bpm_source: BpmSource,
+    /// Confiança da estimativa, 0..1; None quando o BPM foi informado.
+    bpm_confidence: Option<f32>,
     stream_errors: u64,
     buffer_frames: u32,
     latency_ms: Option<f32>,
@@ -282,6 +312,8 @@ impl From<core::Status> for Status {
             volume: s.volume,
             max_volume: s.max_volume,
             bpm: s.bpm,
+            bpm_source: s.bpm_source.into(),
+            bpm_confidence: s.bpm_confidence,
             stream_errors: s.stream_errors,
             buffer_frames: s.buffer_frames,
             latency_ms: s.latency_ms,
@@ -313,7 +345,8 @@ impl Status {
     fn __repr__(&self) -> String {
         format!(
             "Status(state={}, position={:.3}, duration={:.3}, speed_target={:?}, speed={:?}, \
-             volume_target={:?}, volume={:?}, max_volume={:?}, bpm={}, stream_errors={}, \
+             volume_target={:?}, volume={:?}, max_volume={:?}, bpm={}, bpm_source={}, \
+             bpm_confidence={}, stream_errors={}, \
              buffer_frames={}, latency_ms={}, speed_clamps={}, volume_clamps={}, seek_clamps={}, \
              tone_target={:?}, tone={:?}, resonance={:?}, tone_clamps={}, resonance_clamps={}, \
              pitch_target={:?}, pitch={:?}, pitch_clamps={}, \
@@ -329,6 +362,8 @@ impl Status {
             self.volume,
             self.max_volume,
             py_opt(self.bpm),
+            bpm_source_name(self.bpm_source),
+            py_opt(self.bpm_confidence),
             self.stream_errors,
             self.buffer_frames,
             py_opt(self.latency_ms),
@@ -454,8 +489,8 @@ impl Player {
         self.inner.set_speed(speed);
     }
 
-    /// Velocidade pelo BPM desejado (precisa de `bpm` nas opções).
-    /// Erro: BpmUnknownError sem BPM original; a música continua.
+    /// Velocidade pelo BPM desejado: bpm / BPM original (informado ou detectado).
+    /// Erro: BpmUnknownError sem BPM original (não informado nem detectado); a música continua.
     fn set_bpm(&self, bpm: f32) -> PyResult<()> {
         self.inner.set_bpm(bpm).map_err(to_pyerr)
     }
@@ -538,6 +573,7 @@ fn moodulator_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PlayerOptions>()?;
     m.add_class::<Status>()?;
     m.add_class::<PlaybackState>()?;
+    m.add_class::<BpmSource>()?;
     m.add("MoodulatorError", py.get_type::<MoodulatorError>())?;
     m.add("FileError", py.get_type::<FileError>())?;
     m.add("FormatError", py.get_type::<FormatError>())?;
@@ -566,5 +602,13 @@ fn state_name(s: PlaybackState) -> &'static str {
         PlaybackState::Stopped => "PlaybackState.Stopped",
         PlaybackState::Finished => "PlaybackState.Finished",
         PlaybackState::DeviceLost => "PlaybackState.DeviceLost",
+    }
+}
+
+fn bpm_source_name(s: BpmSource) -> &'static str {
+    match s {
+        BpmSource::Given => "BpmSource.Given",
+        BpmSource::Detected => "BpmSource.Detected",
+        BpmSource::Unknown => "BpmSource.Unknown",
     }
 }

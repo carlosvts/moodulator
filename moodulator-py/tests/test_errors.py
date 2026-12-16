@@ -40,8 +40,24 @@ def test_base_catches_everything():
         md.Player.open("/nao/existe.mp3")
 
 
-def test_bpm_unknown(player):
-    before = player.status().state
-    with pytest.raises(md.BpmUnknownError):
-        player.set_bpm(120)
-    assert player.status().state == before
+def test_bpm_unknown(tmp_path):
+    """Sem BPM informado e sem pulso (silêncio): set_bpm falha e nada muda (012)."""
+    import wave
+
+    path = tmp_path / "silence.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(44_100)
+        w.writeframes(bytes(2 * 44_100 * 12))
+    try:
+        player = md.Player.open(str(path))
+    except md.DeviceError as e:
+        pytest.skip(f"sem dispositivo de áudio: {e}")
+    try:
+        before = player.status().state
+        with pytest.raises(md.BpmUnknownError):
+            player.set_bpm(120)
+        assert player.status().state == before
+    finally:
+        player.stop()

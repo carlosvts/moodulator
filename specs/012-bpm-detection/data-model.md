@@ -12,7 +12,8 @@ Constantes documentadas no módulo:
 - `PRIOR_CENTER = 120` e `PRIOR_SIGMA = 1.0` oitava;
 - `CONFIDENCE_THRESHOLD = 0.30` (calibrável, R3);
 - `MIN_SOUND_S = 10`;
-- `WINDOW = 2048` e `HOP = 512`.
+- `WINDOW_S = 0.093` (janela ~93 ms, potência de 2) e `HOP = 512`;
+- `FRAME_FLOOR = 5.0` (piso por quadro do fluxo).
 
 ## BpmSource (público, `player.rs`; Python `moodulator.BpmSource`)
 

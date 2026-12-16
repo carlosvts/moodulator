@@ -23,6 +23,7 @@ Depois do marco 6: recursos extras de mixagem (ver `escopo_mvp.md`).
 | 010 | Máquina de estados de humor (`specs/010-mood-state-machine`, D-16/D-47): `moodulator.mood` em Python puro (pacote misto), estimativas com histerese, transições suaves, base + ajuste, `go`/`release`; teclas 1/2/3/0 na demo | **Implementado** (2026-12-15; testes e exemplo ok no WSL); escuta ok (T027); pendente: demo ao vivo no Fedora (T029) |
 | Demo | Altura da mão + teclado escolhe o parâmetro (D-51; antes: poses → humores, D-50): v/p/t/r, valores somam, x reseta, 1/2/3 humores por cima | **Validado ao vivo** (2026-12-16, Fedora: Carlos testou, ficou bom) |
 | 011 | Infraestrutura da primeira versão (`specs/011-release-infra`, D-48): CI a cada push no `main` e PR, versão única no workspace, Release por tag com wheels `manylinux_2_28` x86_64 e aarch64 verificadas, dica de ALSA, `docs/lancamento.md` | **Concluído** (2026-12-16): CI verde em push/PR, ensaios ok, **v0.1.0 lançada** (wheels x86_64 e aarch64); pendente: T013 (Carlos instalar a wheel e ouvir) |
+| 012 | Detecção automática de BPM (`specs/012-bpm-detection`, D-52): BPM global ao abrir quando não informado, 60–200, confiança, `BpmSource` e campos no `Status`, Rust e Python | **Implementado** (2026-12-16; testes sintéticos, `pytest` e exemplo ok no WSL); pendente: T021 (Carlos: ≥ 5 músicas com BPM de referência + escuta) |
 
 ## Marco 2
 

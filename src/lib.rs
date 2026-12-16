@@ -13,3 +13,4 @@ mod limiter;
 mod resample;
 mod reverb;
 mod stretch;
+mod tempo;

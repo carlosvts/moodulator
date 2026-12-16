@@ -49,7 +49,7 @@ Comportamento:
   - Faixa: 60–200 BPM.
   - Preferência suave por 120 BPM (σ = 1 oitava) entre candidatos de metade e dobro.
   - Limiar de confiança: 0,30.
-  - Precisa de ≥ 10 s com som.
+  - Precisa de ≥ 10 s do primeiro ao último trecho com som.
   - Determinística.
 
 ## Python (`moodulator`)

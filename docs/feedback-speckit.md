@@ -58,3 +58,8 @@ Observações coletadas ao usar o `speckit-hri` no moodulator.
 ## Demo D-49/D-50 (fora do fluxo)
 
 - Mudanças de interação vindas de teste ao vivo (tirar o eixo horizontal; trocar gestos contínuos por poses → humores) foram feitas direto na demo, sem spec, por escolha do Carlos. O kit não tem um caminho leve para "ajuste de UX depois do teste com gente" (EVAL → mudança): ou é feature nova completa ou fica fora. Um "amendment" curto (spec delta + tarefas) ajudaria.
+
+## 012-bpm-detection (2026-12-16)
+
+- O template HRI pede Signal Contract, Privacy & Consent, Evaluation etc. mesmo quando a feature não sensoria pessoas (aqui só analisa o arquivo de áudio). Preencher com "não se aplica" funcionou, mas o kit poderia ter um atalho para features sem pessoa sensoriada.
+- A spec citou de memória uma faixa de velocidade errada (0,5–2,0 da demo, em vez de 0,25–4,0 do core); só apareceu na implementação. Sugestão para o kit: o plano conferir os valores numéricos da spec contra o código antes de fechar.

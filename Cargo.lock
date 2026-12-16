@@ -301,6 +301,7 @@ name = "moodulator"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "rustfft",
  "symphonia",
 ]
 

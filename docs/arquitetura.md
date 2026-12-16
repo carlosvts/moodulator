@@ -74,6 +74,12 @@ callback --heartbeat (atomic)--> thread de áudio: Watchdog (500 ms; 2 s no iní
 - Dispositivo perdido (003, D-29): heartbeat parado ou erro `DeviceNotAvailable`/`HostUnavailable` → a thread de áudio solta o stream, marca `DeviceLost` (terminal) e libera `wait()`. Contrato das mudanças: `specs/003-enhancing/contracts/rust-api.md`.
 - Do lado Python, a API deve ser simples o bastante para ser chamada de um loop OpenCV (ex.: setar BPM a cada frame).
 
+## Detecção de BPM (012, D-52)
+
+- `src/tempo.rs` (interno): roda em `Player::open_with`, depois de decodificar e antes de abrir o stream, só quando `bpm` não foi informado. Nada roda no callback.
+- Método: mono → fluxo espectral (janela ~93 ms, passo 512, `rustfft`) → piso por quadro e tendência removida → autocorrelação → peso suave por 120 BPM → interpolação. Confiança = autocorrelação no período ÷ no zero; abaixo de 0,30 → `BpmSource::Unknown` + aviso.
+- `Status.bpm_source` / `bpm_confidence`; `set_bpm` usa o BPM informado ou detectado. Custo medido: ~0,4 s para 4 min (WSL, release).
+
 ## Binding Python (marco 4)
 
 - `moodulator-py` embrulha o `Player` do core 1:1 (D-36); não reimplementa regras. Contrato: `specs/004-python-binding/contracts/python-api.md`.

@@ -54,4 +54,22 @@ Passa se:
 
 ## Resultado
 
-(preencher na implementação)
+**2026-12-16 (WSL, Claude)**:
+
+- **Seção 1**:
+  - `cargo fmt --check` ok; `clippy -D warnings` ok nos dois crates.
+  - `cargo test`: 108 passed, 7 ignored. Inclui os testes de `tempo`: cliques 60–200 BPM a 44,1 e 48 kHz, cliques sobre acorde, sem pulso, curto, mudança de andamento, determinismo, entrada inválida e 22,05 kHz.
+  - `pytest`: 118 passed (inclui `test_bpm.py` e `test_errors.py` com silêncio).
+  - `ci/smoke.py` ok.
+- **Desempenho (T019)**:
+  - `tempo_perf_4min`: ~0,40 s.
+  - `examples/bpm.rs musics/i-wish-you-love.mp3`: 108,1 BPM, `Detected`, confiança 0,44; a abertura sobe +150–280 ms (2,6 min, 48 kHz).
+  - BPM de referência dessa gravação: a conferir pelo Carlos.
+- **Calibração (T020)**: o limiar 0,30 foi mantido. As confianças estão no research R3.
+- **Mudanças na implementação** (registradas no research R1/R3):
+  - janela de ~93 ms em vez de 46 ms;
+  - piso de 5 por quadro no fluxo (acorde parado dava BPM falso);
+  - "10 s com som" passou a ser contado do primeiro ao último trecho com som.
+- **Privacidade (T017)**: `src/tempo.rs` não usa arquivo, rede nem `eprintln!`; o envelope é local e descartado.
+- **Engine (T018)**: `engine.rs`, `limiter.rs` e `compressor.rs` sem mudança.
+- **Pendente (T021, Carlos)**: ≥ 5 músicas com BPM de referência (seção 2) e escuta (seção 3).

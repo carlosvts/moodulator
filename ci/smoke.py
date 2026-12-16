@@ -32,7 +32,7 @@ def ok(msg):
 
 def check_api():
     expected = {
-        "Player", "PlayerOptions", "Status", "PlaybackState", "MoodulatorError",
+        "Player", "PlayerOptions", "Status", "PlaybackState", "BpmSource", "MoodulatorError",
         "FileError", "FormatError", "DeviceError", "BpmUnknownError",
         "InvalidOptionError", "mood",
     }

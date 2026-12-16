@@ -20,7 +20,8 @@ pub enum MoodError {
     UnsupportedDeviceConfig,
     /// Falha ao criar ou iniciar o stream de áudio.
     Stream(String),
-    /// `set_bpm` chamado sem `bpm` nas `PlayerOptions`.
+    /// `set_bpm` sem BPM original: não informado nas `PlayerOptions` e não
+    /// detectado com confiança na abertura (012).
     BpmUnknown,
     /// Opção inválida em `PlayerOptions`.
     InvalidOption(String),
@@ -44,7 +45,7 @@ impl fmt::Display for MoodError {
             MoodError::BpmUnknown => {
                 write!(
                     f,
-                    "original BPM unknown: pass `bpm` in PlayerOptions to use set_bpm"
+                    "original BPM unknown (not given and not detected with confidence): pass `bpm` in PlayerOptions to use set_bpm"
                 )
             }
             MoodError::InvalidOption(m) => write!(f, "invalid option: {m}"),
