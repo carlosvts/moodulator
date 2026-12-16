@@ -61,7 +61,7 @@ description: "Task list for 011-release-infra"
   - simular com `musics/` renomeada temporariamente e conferir que nada falha.
 
   [HRI:FAIL-002] [HRI:PRIV-002]
-- [ ] T007 [US1] Push de um branch `011-release-infra` (aprovação do Carlos): jobs `rust` e `python` verdes; anotar as durações (SC-001) [HRI:SIG-001] [HRI:TIM-001] [HRI:CTRL-002]
+- [X] T007 [US1] Push de um branch `011-release-infra` (aprovação do Carlos): jobs `rust` e `python` verdes; anotar as durações (SC-001) [HRI:SIG-001] [HRI:TIM-001] [HRI:CTRL-002]
 - [X] T008 [US1] Três ensaios no branch (commits revertidos depois): formatação quebrada → `fmt` falha; variável sem uso → clippy falha; `assert False` num teste Python → `pytest` falha. Depois, abrir um PR e conferir o resultado nele (SC-001) [HRI:FAIL-001] [HRI:EVAL-001]
 
 ## Phase 4: US2 — lançar com uma tag (P1)
@@ -82,7 +82,7 @@ description: "Task list for 011-release-infra"
 **Independent test**: container limpo; máquina com som.
 
 - [X] T011 [US3] Em `moodulator-py/python/moodulator/__init__.py`: `try: from ._core import (...)` / `except ImportError as e:` → se `"libasound"` está em `str(e)`, `raise ImportError(<dica do contrato>) from e`; senão `raise`. Teste local que simula o erro com monkeypatch de `importlib` (ou que confere só a mensagem) em `moodulator-py/tests/test_api.py`. [HRI:FAIL-003] [HRI:AUD-003]
-- [ ] T012 [US3] Conferência local no WSL, se houver Docker: `maturin build` dentro do `manylinux_2_28` como no CI, e `smoke.py` em `python:3.10-slim`. Sem Docker, fica coberto pelo T009 (registrar). [HRI:SAFE-002]
+- [X] T012 [US3] Conferência local no WSL, se houver Docker: `maturin build` dentro do `manylinux_2_28` como no CI, e `smoke.py` em `python:3.10-slim`. Sem Docker, fica coberto pelo T009 (registrar). [HRI:SAFE-002] — Feito pelo CI (job verify, x86_64 e aarch64), sem build Docker local.
 - [ ] T013 [US3] Carlos: instalar a wheel da Release de ensaio numa máquina com som (Fedora), sem usar o venv de desenvolvimento, seguindo só a doc; tocar uma música e ouvir (SC-004, AUD-002) [HRI:AUD-001] [HRI:AUD-002] [HRI:AUD-004] [HRI:EVAL-002]
 
 ## Phase 6: US4 — documentação (P2)
