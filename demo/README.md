@@ -1,6 +1,15 @@
-# Demo: a altura da mão controla a velocidade da música (marco 5); a pinça, o tom (007); a segunda mão, o reverb (008); a tecla c, a compressão (009); as teclas 1/2/3, o humor (010)
+# Demo: a pose da mão escolhe o humor da música (D-50)
 
-Levante a mão e a música acelera (até 2×); abaixe e ela desacelera (até 0,5×); com a mão no meio, toca normal. O tom não muda. Sem mão no quadro, a velocidade volta sozinha ao normal em ~2,5 s.
+Mostre uma pose para a câmera e, depois de ~1 s com ela firme, a música muda de humor com uma transição de 2 s:
+
+| Pose | Humor | O que muda |
+|---|---|---|
+| punho fechado | calmo | mais lenta (0,85×), mais abafada, com reverb |
+| polegar para cima | alegre | um pouco mais rápida (1,1×), +2 semitons, mais brilhante |
+| paz (V) | agitado | mais rápida (1,25×), brilhante, comprimida |
+| palma aberta | neutro | a música original |
+
+Sem mão no quadro, volta ao neutro sozinha depois de ~2 s. Cada humor fica pelo menos 3 s antes de trocar de novo; trocar de uma pose para outra leva ~3 s (a pose anterior ainda vale por 2 s). Poses instáveis ou com pouca confiança (< 0,6) não trocam nada. A pose é uma estimativa do detector, não um fato: quem decide é a máquina de estados (`moodulator.mood`).
 
 ## Privacidade
 
@@ -17,7 +26,7 @@ sudo apt install libgles2                   # Ubuntu/Debian; no Fedora: sudo dnf
 sudo usermod -aG video $USER                # acesso à webcam (vale depois de logout/login)
 . .venv/bin/activate
 pip install -r demo/requirements.txt        # mediapipe (já traz o OpenCV)
-bash demo/get_model.sh                      # baixa demo/models/hand_landmarker.task (~7,5 MB) e confere o SHA-256
+bash demo/get_model.sh                      # baixa demo/models/gesture_recognizer.task (~8 MB) e confere o SHA-256
 ```
 
 ## Webcam no WSL (usbipd)
@@ -47,25 +56,21 @@ python demo/hand_speed.py --music musics/i-wish-you-love.mp3 --video demo/videos
 |---|---|
 | `--video ARQ` | usa um vídeo no lugar da câmera |
 | `--loop-video` | recomeça o vídeo no fim (senão a demo termina) |
-| `--no-pitch` | desliga a pinça: o tom fica no original |
-| `--no-reverb` | desliga a segunda mão: o reverb fica em 0 (seco) |
-| `--timing` | ao sair, mostra quanto tempo cada etapa levou e a latência estimada mão → som |
+| `--timing` | ao sair, mostra quanto tempo cada etapa levou (leitura, reconhecimento, envio) |
 
 Em sessões Wayland (ex.: Fedora) a demo usa o Qt pelo XWayland (`QT_QPA_PLATFORM=xcb`, padrão da demo), porque o OpenCV do pip não traz o plugin `wayland`. Se a janela ainda não abrir, faltam bibliotecas do X: `sudo dnf install xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil libxkbcommon-x11`.
 
-Teclas na janela: **espaço** pausa/retoma, **c** liga/desliga a compressão (0 ↔ 0,7), **1/2/3** escolhem um humor (calmo, alegre, agitado; os gestos continuam agindo em cima dele), **0** volta ao neutro automático, **q** ou **Esc** sai. Fechar a janela ou Ctrl+C também saem.
+Teclas na janela: **espaço** pausa/retoma, **c** liga/desliga a compressão (0 ↔ 0,7), **1/2/3** forçam um humor (calmo, alegre, agitado; as poses ficam ignoradas até o 0), **0** volta ao neutro e às poses, **q** ou **Esc** sai. Fechar a janela ou Ctrl+C também saem.
 
 ## Vídeo de teste
 
-Grave uns 20 s de alguém subindo e descendo a mão devagar e depressa, e tirando a mão do quadro. Salve em `demo/videos/` (fica fora do git: tem imagem de pessoa). Com o mesmo vídeo, a demo pede sempre as mesmas velocidades.
+Grave uns 30 s de alguém fazendo as quatro poses (segurando cada uma ~5 s) e tirando a mão do quadro. Salve em `demo/videos/` (fica fora do git: tem imagem de pessoa).
 
 ## Como funciona
 
-- `control.py`: a lógica, sem câmera nem som (testada em `demo/tests/`). Altura do centro da palma → filtro One Euro (tira o tremor sem atrasar o movimento) → limite de 3 alturas/s (nada de saltos) → velocidade `2 ** (2h − 1)`.
-- Timbre (006): a lib tem `set_tone`, mas a demo não usa mais a posição horizontal da mão (D-49: mexia no som o tempo todo e atrapalhava ouvir a música). O timbre fica no valor do humor.
-- Tom (007): abertura da pinça = distância entre as pontas do polegar e do indicador ÷ tamanho da palma (não depende da distância à câmera) → mesmo filtro, limite e volta ao neutro → de -12 a +12 semitons (fechada = uma oitava abaixo, meio aberta = original, bem aberta = uma oitava acima), com zona morta de ±1 semitom em volta do original. Os limites da abertura (0,15 e 1,05) ainda vão ser calibrados ao vivo.
-- Reverb (008): a demo detecta até duas mãos. A primeira que aparece é a principal ("1" na janela: velocidade e tom); a outra é a segunda ("2"): a altura dela vai de seco (embaixo) a salão grande (em cima). Os papéis seguem a posição de cada mão, então cruzar as mãos não troca os papéis; a segunda nunca vira principal. Sem a segunda mão, o reverb volta a 0 em ~2,5 s.
-- `hand_speed.py`: lê a câmera, detecta a mão com o MediaPipe, passa os gestos à máquina de humor (que chama `set_speed`, `set_pitch`, `set_reverb`...) a cada quadro e desenha a janela: indicador da câmera, mãos, barras de altura e reverb e um painel de 4 linhas (humor, velocidade/tom, efeitos ligados, teclas).
+- `hand_speed.py` (o nome ficou do marco 5): a cada quadro, o reconhecedor de gestos do MediaPipe (`GestureRecognizer`, modo VIDEO, uma mão) devolve a pose mais provável e a confiança; a janela mostra a pose, o humor, a velocidade e as teclas.
+- `control.py`: a lógica, sem câmera nem som (testada em `demo/tests/`). `pose_estimate(pose, confiança)` → `(humor, confiança)` ou nada (pose fora do mapa, sem mão); a demo passa isso a `MoodMachine.observe()`, e a máquina decide quando trocar (histerese 0,6/0,4, confirmação de 1 s, mínimo de 3 s por humor, transição de 2 s).
+- Histórico: até o D-49 a altura da mão mudava a velocidade, a posição horizontal o timbre, a pinça o tom e a segunda mão o reverb. Ao vivo, duas mãos confundiam e o tom mudava junto com a velocidade (D-50). A lib continua com tudo isso (`set_speed`, `set_pitch`, `set_reverb`…); só a demo mudou.
 
 ```sh
 pytest demo/tests

@@ -207,6 +207,13 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Teste ao vivo no Fedora: a posição horizontal da mão (timbre, 006) mexia no som quase o tempo todo e não dava para ouvir a música normalmente; a janela tinha ~10 linhas de texto.
 - Decisão do Carlos: **tirar o eixo horizontal da demo** (a lib continua com `set_tone`; os humores ainda usam timbre) e **painel menor sempre visível**: humor, velocidade/tom, efeitos ligados e teclas, sem os números "now", GR e limitador. Indicador da câmera, mãos e barras continuam.
 
+## D-50 — Demo: poses da mão escolhem o humor (2026-12-16)
+
+- Teste ao vivo: duas mãos confundiam, e mudar o tom (pinça) junto com a velocidade (altura) ficava ruim.
+- Decisão do Carlos: **uma mão, poses → humores** pela máquina de estados (010). Reconhecedor de gestos do MediaPipe (`gesture_recognizer.task`, ~8 MB, versão 1, SHA-256 fixo no `get_model.sh`). Mapa: **punho → calmo, polegar para cima → alegre, paz → agitado, palma aberta → neutro**; sem mão → neutro pela própria máquina.
+- **Saem** da demo: altura → velocidade, pinça → tom, segunda mão → reverb (a lib continua igual). **Ficam** as teclas: espaço, c, 1/2/3/0, q.
+- Feito **direto na demo**, sem spec nova (escolha do Carlos; registrado no feedback do kit).
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

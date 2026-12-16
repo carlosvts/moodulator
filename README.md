@@ -32,7 +32,7 @@ The core does audio only. Deciding *what* to do (reacting to a face, a hand, a r
 - **Safe by default**: out-of-range values are clamped (with a single warning), a volume ceiling is set when opening, and changes ramp instead of jumping.
 - **Resilient**: if the audio device disappears (e.g. Bluetooth headphones turned off) the player reports `DeviceLost` instead of hanging.
 - **Python bindings** (PyO3 + maturin): `import moodulator`, same API as Rust, with typed exceptions and stubs for autocompletion.
-- **Hand demo**: raise your hand and the music speeds up, lower it and it slows down; pinch thumb and index finger to change the pitch; raise a second hand for reverb; keys 1/2/3 pick a mood (OpenCV + MediaPipe, see [`demo/`](demo/)).
+- **Hand demo**: show a hand pose to the camera and the music changes mood (fist → calm, thumb up → happy, peace sign → agitated, open palm → neutral), through the mood state machine (OpenCV + MediaPipe gesture recognizer, see [`demo/`](demo/)).
 
 Linux only for now (x86_64), via ALSA/PulseAudio/PipeWire.
 
@@ -113,7 +113,7 @@ bash demo/get_model.sh
 python demo/hand_speed.py --music song.mp3 --timing
 ```
 
-Hand at the bottom → 0.5×, middle → 1×, top → 2×. Pinch closed → one octave down, half open → original, wide open → one octave up (`--no-pitch` turns this off). A second hand controls the reverb with its height (no second hand → dry; `--no-reverb` turns this off). No hand → speed, tone, pitch and reverb back to normal in about 2.5 s. Measured on Linux: about 55–66 ms from camera frame to speed command, about 130 ms estimated from hand to sound. Nothing is recorded or sent anywhere. Details in [`demo/README.md`](demo/README.md).
+Fist → calm (slower, softer, some reverb), thumb up → happy (a bit faster, +2 semitones), peace sign → agitated (faster, compressed), open palm → neutral (the original song). A pose has to be held for about a second; the mood then glides over 2 s, stays at least 3 s, and goes back to neutral about 2 s after your hand leaves the frame. Keys 1/2/3 force a mood, 0 goes back to poses. Nothing is recorded or sent anywhere. Details in [`demo/README.md`](demo/README.md).
 
 ## Audio files
 

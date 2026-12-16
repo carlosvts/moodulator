@@ -54,3 +54,7 @@ Observações coletadas ao usar o `speckit-hri` no moodulator.
 
 - Feature sem pessoas sensoriadas: quase toda a seção HRI vira "não se aplica" com justificativa. O kit poderia ter um perfil "infra/build" com subseções enxutas, em vez de exigir AUD-001..006 um a um.
 - Parte da validação só acontece depois de push/tag (efeito externo, precisa de aprovação). O template de tasks não distingue tarefas "locais" de "com efeito externo"; marquei na mão ("aprovação do Carlos").
+
+## Demo D-49/D-50 (fora do fluxo)
+
+- Mudanças de interação vindas de teste ao vivo (tirar o eixo horizontal; trocar gestos contínuos por poses → humores) foram feitas direto na demo, sem spec, por escolha do Carlos. O kit não tem um caminho leve para "ajuste de UX depois do teste com gente" (EVAL → mudança): ou é feature nova completa ou fica fora. Um "amendment" curto (spec delta + tarefas) ajudaria.

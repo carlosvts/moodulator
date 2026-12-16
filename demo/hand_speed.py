@@ -1,24 +1,26 @@
-"""Demo do marco 5: a altura da mão controla a velocidade da música; com a
-spec 007, a pinça polegar-indicador controla
-o tom (fechada = grave, aberta = agudo; --no-pitch desliga); com a spec 008, a
-altura da segunda mão controla o reverb (sem segunda mão = seco; --no-reverb desliga); com a
-spec 009, a tecla c alterna a compressão (0 <-> 0,7); com a spec 010, as teclas 1/2/3
-escolhem um humor (calmo, alegre, agitado) e 0 volta ao neutro automático. Os
-gestos viram ajustes em cima do humor (moodulator.mood).
+"""Demo: a pose da mão escolhe o humor da música (D-50).
+
+Uma mão, um tipo de gesto. O reconhecedor de gestos do MediaPipe dá um rótulo
+com confiança a cada quadro; a pose vira uma estimativa para a máquina de
+estados de humor (moodulator.mood, spec 010), que só troca com estimativa
+firme, segura cada humor por um tempo mínimo e faz a transição em 2 s:
+
+    punho -> calmo   polegar para cima -> alegre   paz (V) -> agitado
+    palma aberta -> neutro   sem mão -> neutro depois de ~2 s
 
     python demo/hand_speed.py --music musics/i-wish-you-love.mp3            # webcam 0
     python demo/hand_speed.py --music ... --video demo/videos/mao.mp4      # vídeo
 
-Teclas na janela: espaço pausa/retoma; q ou Esc sai; fechar a janela sai.
+Teclas na janela: espaço pausa/retoma; c liga/desliga a compressão; 1/2/3
+forçam um humor (modo manual) e 0 volta ao neutro automático; q ou Esc sai.
 Nenhuma imagem é gravada nem enviada: tudo fica em memória (PRIV-001).
-A lógica (altura -> velocidade) está em control.py; aqui só se junta
-câmera, MediaPipe, janela e moodulator.
+A lógica (pose -> humor) está em control.py; aqui só se junta câmera,
+MediaPipe, janela e moodulator.
 """
 
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import statistics
 import sys
@@ -41,26 +43,18 @@ from control import (  # noqa: E402
     MOOD_KEYS,
     MOOD_NEUTRAL,
     MOOD_STATES,
-    HandPitchController,
-    HandReverbController,
-    HandRoles,
-    toggle_compression,
-    HandSpeedController,
-    openness_to_axis,
+    POSE_NAMES,
     palm_center,
-    palm_height,
-    pinch_openness,
+    pose_estimate,
+    pose_legend,
+    toggle_compression,
 )
 
 HERE = Path(__file__).resolve().parent
-MODEL = HERE / "models" / "hand_landmarker.task"
-WINDOW = "moodulator - hand speed"
+MODEL = HERE / "models" / "gesture_recognizer.task"
+WINDOW = "moodulator - hand mood"
 MAX_VOLUME = 0.8  # AUD-001: teto conservador; a visão nunca mexe no volume
 RESONANCE = 1.0  # AUD-006 (006): realce moderado e fixo na demo
-
-# Estimativas usadas no resumo de latência (não mensuráveis aqui).
-CAMERA_DELAY_MS = 33.0  # ~1 quadro de exposição + driver
-CORE_LATENCY_MS = 68.0  # comando -> som, medido no core (D-27)
 
 
 def log(msg: str) -> None:
@@ -68,19 +62,13 @@ def log(msg: str) -> None:
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description="Altura da mão controla a velocidade da música.")
+    p = argparse.ArgumentParser(description="A pose da mão escolhe o humor da música.")
     p.add_argument("--music", required=True, help="arquivo de música (toca em loop)")
     src = p.add_mutually_exclusive_group()
     src.add_argument("--camera", type=int, default=0, help="índice da webcam (padrão 0)")
     src.add_argument("--video", help="arquivo de vídeo no lugar da câmera")
     p.add_argument("--loop-video", action="store_true", help="recomeça o vídeo no fim")
     p.add_argument("--timing", action="store_true", help="mede as etapas e mostra resumo")
-    p.add_argument(
-        "--no-pitch", action="store_true", help="desliga a pinça (tom fica no original)"
-    )
-    p.add_argument(
-        "--no-reverb", action="store_true", help="desliga a segunda mão (reverb fica 0)"
-    )
     return p.parse_args(argv)
 
 
@@ -105,29 +93,25 @@ def open_source(args):
     return cap, fps if fps and fps > 1 else 30.0
 
 
-def create_landmarker():
-    opts = vision.HandLandmarkerOptions(
+def create_recognizer():
+    opts = vision.GestureRecognizerOptions(
         base_options=BaseOptions(model_asset_path=str(MODEL)),
         running_mode=vision.RunningMode.VIDEO,
-        # Até duas mãos (008): a principal e a segunda; papéis estáveis em HandRoles.
-        num_hands=2,
+        num_hands=1,  # uma mão só (D-50)
         min_hand_detection_confidence=0.5,
         min_hand_presence_confidence=0.5,
         min_tracking_confidence=0.5,
     )
-    return vision.HandLandmarker.create_from_options(opts)
+    return vision.GestureRecognizer.create_from_options(opts)
 
 
 class Timing:
-    """Tempos por etapa (só números, sem imagem) e velocidades pedidas."""
+    """Tempos por etapa (só números, sem imagem)."""
 
     STAGES = ("read", "detect", "send", "total")
 
     def __init__(self):
         self.ms = {s: [] for s in self.STAGES}
-        self.speeds: list[tuple[float, float]] = []  # (t, velocidade)
-        self.pitches: list[tuple[float, float]] = []  # (t, tom)
-        self.reverbs: list[tuple[float, float]] = []  # (t, reverb)
 
     def add(self, stage: str, seconds: float) -> None:
         self.ms[stage].append(seconds * 1000.0)
@@ -140,123 +124,62 @@ class Timing:
                 continue
             p95 = v[min(len(v) - 1, int(0.95 * len(v)))]
             print(f"   {s:<18} {statistics.median(v):8.1f} {p95:8.1f} {v[-1]:8.1f} {len(v):6d}")
-        tot = self.ms["total"]
-        if tot:
-            p50 = statistics.median(tot)
-            est = CAMERA_DELAY_MS + p50 + CORE_LATENCY_MS
-            print(
-                f"   quadro->comando p50 {p50:.1f} ms (+{CAMERA_DELAY_MS:.0f} câmera, estimado) = "
-                f"{p50 + CAMERA_DELAY_MS:.1f} ms (SC-003: <= 100)"
-            )
-            print(f"   mão->som estimado: {est:.0f} ms (+{CORE_LATENCY_MS:.0f} ms do core, D-27)")
-        # Velocidade em cada segundo inteiro do tempo da fonte (para SC-007).
-        marks, nxt = [], 0.0
-        for t, sp in self.speeds:
-            if t >= nxt:
-                marks.append(f"{sp:.2f}")
-                nxt += 1.0
-        print("   velocidade a cada 1 s:", " ".join(marks))
-        marks, nxt = [], 0.0
-        for t, pitch in self.pitches:
-            if t >= nxt:
-                marks.append(f"{pitch:.2f}")
-                nxt += 1.0
-        print("   tom a cada 1 s:       ", " ".join(marks))
-        marks, nxt = [], 0.0
-        for t, reverb in self.reverbs:
-            if t >= nxt:
-                marks.append(f"{reverb:.2f}")
-                nxt += 1.0
-        print("   reverb a cada 1 s:    ", " ".join(marks))
 
 
-def send(mood, speed, pitch, reverb, compression):
-    """Gestos -> ajustes sobre o humor atual; a máquina envia ao player (010).
+def send(mood, estimate, compression):
+    """Pose (estimativa ou None) + tecla c -> máquina de humor -> player.
 
-    O timbre não tem gesto (D-49): fica no valor do humor.
+    Devolve a troca de humor deste quadro, se houve (MoodChange ou None).
     """
-    mood.adjust("speed", speed)
-    mood.adjust("pitch", pitch)
-    mood.adjust("reverb", reverb)
+    if estimate is not None:
+        mood.observe(*estimate)
     mood.adjust("compression", compression)
-    mood.update()
+    return mood.update()
 
 
-def draw_hud(
-    frame,
-    *,
-    mirror,
-    source_label,
-    center,
-    second_center,
-    ctl,
-    speed,
-    pitch,
-    pitch_on,
-    reverb,
-    reverb_on,
-    status,
-    mood_status,
-    notice,
-):
-    """Janela enxuta (D-49): indicador da câmera, mãos, barras e um painel de 4 linhas."""
+def draw_hud(frame, *, mirror, source_label, center, pose, status, mood_status, notice):
+    """Janela enxuta: indicador da câmera, a mão e um painel curto."""
     h_img, w_img = frame.shape[:2]
     green, red, white, yellow = (80, 200, 80), (40, 40, 230), (255, 255, 255), (0, 210, 255)
-    blue, grey = (230, 150, 40), (170, 170, 170)
+    grey = (170, 170, 170)
 
     # Indicador de captura sempre visível (PRIV-002).
     cv2.circle(frame, (w_img - 150, 28), 9, red, -1)
     cv2.putText(frame, source_label, (w_img - 135, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, red, 2)
 
-    # Mão principal "1" (verde) e segunda "2" (azul).
-    for c, color, label in ((center, green, "1"), (second_center, blue, "2")):
-        if c is None:
-            continue
-        x, y = c
+    if center is not None:
+        x, y = center
         if mirror:
             x = 1.0 - x
-        px, py = int(x * w_img), int(y * h_img)
-        cv2.circle(frame, (px, py), 14, color, 3)
-        cv2.putText(frame, label, (px - 6, py + 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+        cv2.circle(frame, (int(x * w_img), int(y * h_img)), 14, green, 3)
 
-    # Barra de reverb à esquerda: 0 embaixo, 1 em cima.
-    top, bottom, rx = 60, h_img - 30, 20
-    if reverb_on:
-        cv2.rectangle(frame, (rx - 8, top + 200), (rx + 8, bottom), white, 1)
-        rlevel = int(bottom - reverb * (bottom - top - 200))
-        cv2.rectangle(frame, (rx - 7, rlevel), (rx + 7, bottom - 1), blue, -1)
+    if center is None:
+        pose_line = ("NO HAND", yellow)
+    elif pose is None:
+        pose_line = ("pose: -", white)
+    else:
+        name, score = pose
+        pose_line = (f"pose: {POSE_NAMES.get(name, name)} {score:.2f}", white)
 
-    # Barra de altura à direita: 0 embaixo, 1 em cima.
-    top, bottom, bx = 60, h_img - 30, w_img - 30
-    cv2.rectangle(frame, (bx - 8, top), (bx + 8, bottom), white, 1)
-    level = int(bottom - ctl.height * (bottom - top))
-    cv2.rectangle(frame, (bx - 7, level), (bx + 7, bottom - 1), green, -1)
-
-    # Painel: humor, velocidade/tom, efeitos ligados e as teclas.
     mood = f"mood {mood_status.state}" + (" (manual)" if mood_status.manual else "")
     if mood_status.transition < 1.0:
         mood += f"  {mood_status.transition * 100:.0f}%"
-    play = f"speed {speed:.2f}x"
-    if pitch_on and abs(12 * math.log2(pitch)) >= 0.5:
-        play += f"  pitch {12 * math.log2(pitch):+.0f} st"
-    effects = []
-    if reverb_on and reverb >= 0.05:
-        effects.append(f"reverb {reverb:.1f}")
+    sound = f"speed {status.speed_target:.2f}x"
     if status.compression_target > 0:
-        effects.append("comp")
+        sound += "  comp"
+
     lines = [
+        pose_line,
         (mood, white),
-        (play, white),
-        ("effects: " + (", ".join(effects) if effects else "-"), white),
+        (sound, white),
+        (pose_legend(), grey),
         ("space pause  c comp  1/2/3 mood  0 auto  q quit", grey),
     ]
-    if not ctl.hand_visible:
-        lines.insert(0, ("NO HAND", yellow))
     if notice:
         lines.insert(0, (notice, yellow))
-    cv2.rectangle(frame, (8, 8), (420, 18 + 26 * len(lines)), (0, 0, 0), -1)
+    cv2.rectangle(frame, (8, 8), (470, 18 + 26 * len(lines)), (0, 0, 0), -1)
     for i, (text, color) in enumerate(lines):
-        scale = 0.5 if color == grey else 0.6
+        scale = 0.45 if color == grey else 0.6
         cv2.putText(frame, text, (16, 32 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX, scale, color, 1)
 
 
@@ -272,10 +195,10 @@ def run(args) -> int:
     fps = fps_or_reason
 
     try:
-        landmarker = create_landmarker()
+        recognizer = create_recognizer()
     except (OSError, RuntimeError, ValueError) as e:
         cap.release()
-        log(f"não consegui iniciar o detector de mão: {e}")
+        log(f"não consegui iniciar o reconhecedor de gestos: {e}")
         if "libGLES" in str(e):
             log("instale a biblioteca do sistema: sudo apt install libgles2")
         return 2
@@ -287,37 +210,33 @@ def run(args) -> int:
         )
     except moodulator.MoodulatorError as e:
         cap.release()
-        landmarker.close()
+        recognizer.close()
         log(f"não consegui abrir a música: {e}")
         return 2
 
     timing = Timing() if args.timing else None
-    # Máquina de estados (010): os humores dão a base; os gestos, o ajuste.
+    # Máquina de estados (010): a pose dá as estimativas; a máquina decide.
     mood = MoodMachine(
         player, [MoodState(name, **values) for name, values in MOOD_STATES.items()], MOOD_NEUTRAL
     )
     compression = 0.0  # ajuste da tecla c (0 ou 0,7)
-    ctl = HandSpeedController()
-    pitch_ctl = HandPitchController()
-    pitch_on = not args.no_pitch
-    reverb_ctl = HandReverbController()
-    reverb_on = not args.no_reverb
-    roles = HandRoles()
     is_video = args.video is not None
     mirror = not is_video  # câmera espelhada só na exibição (como um espelho)
     source_label = "VIDEO" if is_video else "CAMERA ON"
 
-    frame_idx = 0  # vídeo: tempo = quadro / fps (determinístico, SC-007)
+    frame_idx = 0  # vídeo: tempo = quadro / fps (repetível)
     video_offset = 0.0  # vídeo em loop: o tempo continua crescendo
     wall0 = time.monotonic()
     last_ms = -1
     camera_failed = False
     device_lost = False
-    speed = 1.0
-    pitch = 1.0
+
+    def report(change):
+        if change is not None:
+            log(f"humor: {change.previous} -> {change.current} ({change.reason.name.lower()})")
 
     player.play()
-    log("rodando; espaço pausa/retoma, q ou Esc sai")
+    log("rodando; " + pose_legend() + "; espaço pausa, q sai")
     try:
         while True:
             r0 = time.perf_counter()
@@ -333,16 +252,12 @@ def run(args) -> int:
                     frame_idx = 0
                     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                     continue
-                # Câmera travou/sumiu: trata como sem mão e continua tentando.
+                # Câmera travou/sumiu: sem estimativas, a máquina volta ao neutro.
                 if not camera_failed:
-                    log("câmera parou de entregar quadros; voltando ao normal")
+                    log("câmera parou de entregar quadros; voltando ao neutro")
                     camera_failed = True
-                now = time.monotonic() - wall0
-                speed = ctl.update(now, None)
-                pitch = pitch_ctl.update(now, None) if pitch_on else 1.0
-                reverb = reverb_ctl.update(now, None) if reverb_on else 0.0
                 if not device_lost:
-                    send(mood, speed, pitch, reverb, compression)
+                    report(send(mood, None, compression))
                 time.sleep(0.03)
                 if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                     break
@@ -361,43 +276,33 @@ def run(args) -> int:
             else:
                 t = time.monotonic() - wall0
 
-            # Início do "quadro -> comando" (depois da espera do vídeo).
             f0 = time.perf_counter()
-
             # O MediaPipe exige timestamps estritamente crescentes.
             ts_ms = max(int(t * 1000), last_ms + 1)
             last_ms = ts_ms
 
             d0 = time.perf_counter()
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            result = landmarker.detect_for_video(
+            result = recognizer.recognize_for_video(
                 mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts_ms
             )
             d1 = time.perf_counter()
 
-            h = pinch = center = None
-            h2 = second_center = None
-            hands = result.hand_landmarks or []
-            main_i, second_i = roles.update(palm_center(hand) for hand in hands)
-            if main_i is not None:
-                hand = hands[main_i]
-                h = palm_height(hand)
-                pinch = openness_to_axis(pinch_openness(hand))
-                center = palm_center(hand)
-            if second_i is not None:
-                h2 = palm_height(hands[second_i])
-                second_center = palm_center(hands[second_i])
+            center = pose = None
+            if result.hand_landmarks:
+                center = palm_center(result.hand_landmarks[0])
+            if result.gestures and result.gestures[0]:
+                top = result.gestures[0][0]
+                pose = (top.category_name, top.score)
 
-            speed = ctl.update(t, h)
-            pitch = pitch_ctl.update(t, pinch) if pitch_on else 1.0
-            reverb = reverb_ctl.update(t, h2) if reverb_on else 0.0
             status = player.status()
             if status.state == moodulator.PlaybackState.DeviceLost:
                 if not device_lost:
                     log("dispositivo de áudio perdido; parei de enviar comandos")
                 device_lost = True
             if not device_lost:
-                send(mood, speed, pitch, reverb, compression)
+                estimate = pose_estimate(*pose) if pose else None
+                report(send(mood, estimate, compression))
             s1 = time.perf_counter()
 
             if timing:
@@ -405,27 +310,17 @@ def run(args) -> int:
                 timing.add("detect", d1 - d0)
                 timing.add("send", s1 - d1)
                 timing.add("total", s1 - f0)
-                timing.speeds.append((t, speed))
-                timing.pitches.append((t, pitch))
-                timing.reverbs.append((t, reverb))
 
             view = cv2.flip(frame, 1) if mirror else frame
-            notice = "DEVICE LOST" if device_lost else None
             draw_hud(
                 view,
                 mirror=mirror,
                 source_label=source_label,
                 center=center,
-                second_center=second_center if reverb_on else None,
-                ctl=ctl,
-                speed=speed,
-                pitch=pitch,
-                pitch_on=pitch_on,
-                reverb=reverb,
-                reverb_on=reverb_on,
+                pose=pose,
                 status=status,
                 mood_status=mood.status(),
-                notice=notice,
+                notice="DEVICE LOST" if device_lost else None,
             )
             cv2.imshow(WINDOW, view)
 
@@ -439,16 +334,16 @@ def run(args) -> int:
                 elif st == moodulator.PlaybackState.Paused:
                     player.play()
             if key == ord("c") and not device_lost:
-                # Tecla c (009): alterna a compressão 0 <-> 0,7 (ajuste sobre o humor, 010).
+                # Tecla c (009): alterna a compressão 0 <-> 0,7 (ajuste sobre o humor).
                 compression = toggle_compression(compression)
             if not device_lost and chr(key) in MOOD_KEYS:
-                # Teclas 1/2/3 (010): força um humor (modo manual).
+                # Teclas 1/2/3 (010): força um humor (modo manual; poses ignoradas).
                 mood.go(MOOD_KEYS[chr(key)])
                 log(f"humor: {mood.state} (manual)")
             if not device_lost and chr(key) == MOOD_AUTO_KEY:
                 mood.go(MOOD_NEUTRAL)
                 mood.release()
-                log("humor: neutro (automático)")
+                log("humor: neutro (automático, poses de novo)")
             if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
     except KeyboardInterrupt:
@@ -456,7 +351,7 @@ def run(args) -> int:
     finally:
         player.stop()
         cap.release()
-        landmarker.close()
+        recognizer.close()
         cv2.destroyAllWindows()
         cv2.waitKey(1)
 

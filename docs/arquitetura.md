@@ -84,8 +84,9 @@ callback --heartbeat (atomic)--> thread de áudio: Watchdog (500 ms; 2 s no iní
 ## Demo com visão (marco 5)
 
 - Camada de cima (D-16): a demo só usa a API Python pública; nada muda no core nem no binding.
-- Por quadro: `cap.read()` → `HandLandmarker.detect_for_video` (modo VIDEO, 1 mão) → centro da palma → One Euro → limite 3 alturas/s → `2 ** (2h − 1)` (0,5–2,0) → `set_speed`. Sem mão: segura 0,5 s e volta a 1,0 em 2 s.
-- Medido no WSL: quadro → comando ~15 ms p50 (detecção domina); mão → som estimado ~115 ms.
+- Desde o D-50: por quadro, `cap.read()` → `GestureRecognizer.recognize_for_video` (modo VIDEO, 1 mão) → pose + confiança → `control.pose_estimate` → `MoodMachine.observe` → `update()` → `set_*`. Sem mão: sem estimativas, a máquina volta ao neutro em ~2 s.
+- Medido no WSL (vídeo sem mão): reconhecimento ~11 ms p50, envio ~0 ms.
+- Até o D-49: altura → velocidade (One Euro + limite de taxa), pinça → tom, segunda mão → reverb.
 
 ## CI e lançamento (011)
 
