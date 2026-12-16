@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Baixa o reconhecedor de gestos do MediaPipe (gesture_recognizer.task, ~8 MB) para demo/models/
+# Baixa o modelo de mão do MediaPipe (hand_landmarker.task) para demo/models/
 # e confere o SHA-256. Versão fixa (não "latest"), para a demo ser repetível.
 set -euo pipefail
 
-URL="https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task"
-SHA256="97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482"
+URL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+SHA256="fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/models"
-FILE="$DIR/gesture_recognizer.task"
+FILE="$DIR/hand_landmarker.task"
 
 check() { echo "$SHA256  $1" | sha256sum --check --status; }
 

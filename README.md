@@ -32,7 +32,7 @@ The core does audio only. Deciding *what* to do (reacting to a face, a hand, a r
 - **Safe by default**: out-of-range values are clamped (with a single warning), a volume ceiling is set when opening, and changes ramp instead of jumping.
 - **Resilient**: if the audio device disappears (e.g. Bluetooth headphones turned off) the player reports `DeviceLost` instead of hanging.
 - **Python bindings** (PyO3 + maturin): `import moodulator`, same API as Rust, with typed exceptions and stubs for autocompletion.
-- **Hand demo**: show a hand pose to the camera and the music changes mood (fist → calm, thumb up → happy, peace sign → agitated, open palm → neutral), through the mood state machine (OpenCV + MediaPipe gesture recognizer, see [`demo/`](demo/)).
+- **Hand demo**: raise or lower your hand to change the parameter picked on the keyboard (speed, pitch, tone or reverb); keys 1/2/3 apply a mood on top (OpenCV + MediaPipe, see [`demo/`](demo/)).
 
 Linux only for now (x86_64), via ALSA/PulseAudio/PipeWire.
 
@@ -113,7 +113,7 @@ bash demo/get_model.sh
 python demo/hand_speed.py --music song.mp3 --timing
 ```
 
-Fist → calm (slower, softer, some reverb), thumb up → happy (a bit faster, +2 semitones), peace sign → agitated (faster, compressed), open palm → neutral (the original song). A pose has to be held for about a second; the mood then glides over 2 s, stays at least 3 s, and goes back to neutral about 2 s after your hand leaves the frame. Keys 1/2/3 force a mood, 0 goes back to poses. Nothing is recorded or sent anywhere. Details in [`demo/README.md`](demo/README.md).
+Keys pick what your hand controls: **v** speed (bottom 0.5×, middle 1×, top 2×), **p** pitch (−12 to +12 semitones), **t** tone (muffled to bright), **r** reverb (dry to big hall). Switching keeps the previous value, so effects stack; **x** resets everything. With no hand, the selected parameter glides back to the original in about 2.5 s. Keys 1/2/3 apply a mood (calm, happy, agitated) through the mood state machine, and the hand adjusts on top. Nothing is recorded or sent anywhere. Details in [`demo/README.md`](demo/README.md).
 
 ## Audio files
 
