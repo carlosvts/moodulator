@@ -231,6 +231,20 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
   - Confiança = autocorrelação no período escolhido; limiar inicial 0,30, a calibrar.
   - API: `BpmSource` (`Given`/`Detected`/`Unknown`), `Status.bpm_source` e `Status.bpm_confidence`, em Rust e Python.
 
+## D-53 — Abrir o projeto (2026-12-16)
+
+- Spec `specs/013-public-release`. Decisões do Carlos:
+  - **Licença MIT**: permite distribuir, mas exige o crédito "Copyright (c) 2026 Carlos Vinícius".
+  - **Histórico do git mantido como está**: as músicas removidas em 2026-12-15 e o e-mail nos commits continuam lá; ele foi avisado do risco.
+  - **PyPI + Releases**: publicado pelo CI na tag, por trusted publishing (sem token). Tags `-rc` ficam só na Release do GitHub.
+  - **Só licença e metadados**: sem CONTRIBUTING, SECURITY, código de conduta nem templates de issue.
+  - **Página do PyPI** com um README curto em inglês (`moodulator-py/README-pypi.md`).
+- Plano:
+  - Job `pypi` depois da Release, com as mesmas wheels verificadas, sem sdist.
+  - `LICENSE` copiado no pacote Python.
+  - Submódulo por HTTPS.
+  - Ordem: tudo no `main` → abrir (aprovação do Carlos) → PyPI configurado pelo Carlos → tag `v0.2.0`.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.
