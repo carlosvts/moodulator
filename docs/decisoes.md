@@ -219,6 +219,18 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - Teste ao vivo das poses (D-50): não mostrava bem as mudanças para o professor; a altura da mão (marco 5) era o que funcionava.
 - Decisão do Carlos: **a mão só sobe e desce**; o teclado escolhe o que ela muda: **v velocidade, p tom, t timbre, r reverb**. Ao trocar, o parâmetro anterior **fica no valor** (efeitos se somam); **x** volta tudo ao original; **sem mão, o escolhido volta ao original em ~2,5 s**. Humores **1/2/3** (0 = neutro) continuam como base, com a mão ajustando por cima; **c** liga/desliga a compressão. Substitui o D-50 (poses e o modelo de gestos saem; volta o `hand_landmarker.task`).
 
+## D-52 — Detecção automática de BPM (2026-12-16)
+
+- Spec `specs/012-bpm-detection`. Decisões do Carlos:
+  - Estima um BPM global **ao abrir**, só quando `bpm` não foi informado; o informado sempre vence.
+  - **Sem confiança → BPM desconhecido** + um aviso `MOODULATOR[WARN]`; nunca inventa.
+  - Escopo: **um BPM global**, 60–200 BPM; sem beat grid nem andamento variável.
+- Plano (Carlos):
+  - **Método próprio** (fluxo espectral → autocorrelação), com a dependência nova **`rustfft`**.
+  - Metade/dobro resolvido por **preferência suave por 120 BPM**.
+  - Confiança = autocorrelação no período escolhido; limiar inicial 0,30, a calibrar.
+  - API: `BpmSource` (`Given`/`Detected`/`Unknown`), `Status.bpm_source` e `Status.bpm_confidence`, em Rust e Python.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.
