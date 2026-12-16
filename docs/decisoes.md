@@ -202,6 +202,11 @@ No marco 4: `maturin develop` para o desenvolvimento e uma wheel abi3 (Linux x86
 - **Versão**: SemVer 0.x a partir de 0.1.0; a versão mora só no `Cargo.toml` e a tag `vX.Y.Z` tem de bater com ela (o CI confere); em 0.x, quebras de API sobem o número do meio.
 - Plano (`specs/011-release-infra/research.md`): wheels **manylinux_2_28 com a ALSA do sistema** (não empacotada; o colega instala `libasound2`/`alsa-lib`); aarch64 em **runner ARM nativo** (`ubuntu-24.04-arm`); **dica clara** no `import moodulator` quando falta a `libasound`; **actions oficiais com versões fixas** (checkout, artifacts, maturin-action, rust-toolchain, rust-cache).
 
+## D-49 — Demo sem eixo horizontal e com painel enxuto (2026-12-16)
+
+- Teste ao vivo no Fedora: a posição horizontal da mão (timbre, 006) mexia no som quase o tempo todo e não dava para ouvir a música normalmente; a janela tinha ~10 linhas de texto.
+- Decisão do Carlos: **tirar o eixo horizontal da demo** (a lib continua com `set_tone`; os humores ainda usam timbre) e **painel menor sempre visível**: humor, velocidade/tom, efeitos ligados e teclas, sem os números "now", GR e limitador. Indicador da câmera, mãos e barras continuam.
+
 ## Em aberto (não assumir)
 
 - **Princípios de projeto da constituição** (`.specify/memory/constitution.md`, seção "Project Principles"): a preencher pelo Carlos.

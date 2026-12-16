@@ -97,8 +97,8 @@ class SmoothedAxis:
 
     Estados (data-model.md do 005): Seguindo -> (sem mão) Segurando por HOLD_S ->
     Voltando para `neutral` em RETURN_S -> Neutro. Quando a mão volta, o filtro
-    recomeça do valor atual, sem salto. Serve para a altura (velocidade) e para
-    a posição horizontal (timbre).
+    recomeça do valor atual, sem salto. Serve para a altura (velocidade), a pinça
+    (tom) e a segunda mão (reverb).
     """
 
     HOLD_S = 0.5
@@ -175,45 +175,6 @@ class HandSpeedController:
 
     def update(self, t: float, h: float | None) -> float:
         return height_to_speed(self._axis.update(t, h))
-
-
-# --- Timbre (spec 006) -------------------------------------------------------
-
-
-def palm_x(landmarks, mirrored: bool) -> float:
-    """Posição horizontal da palma, 0 = esquerda, 1 = direita, como a pessoa vê.
-
-    Câmera: a janela mostra a imagem espelhada, então usa 1 - x.
-    """
-    x, _ = palm_center(landmarks)
-    return 1.0 - x if mirrored else x
-
-
-def x_to_tone(x: float) -> float:
-    """0,15 -> -1 (abafado); 0,5 -> 0 (original); 0,85 -> +1 (brilhante)."""
-    if math.isnan(x):
-        return 0.0
-    return 2.0 * _clip01((x - MARGIN) / (1.0 - 2 * MARGIN)) - 1.0
-
-
-class HandToneController:
-    """Posição horizontal (0..1, ou None) + instante -> timbre a pedir (-1..1).
-
-    Mesma suavização, limite de variação e volta ao neutro da altura: sem mão,
-    timbre e velocidade voltam juntos ao normal (TIM-003).
-    """
-
-    NEUTRAL = 0.5
-
-    def __init__(self, filt: OneEuroFilter | None = None):
-        self._axis = SmoothedAxis(self.NEUTRAL, filt)
-
-    @property
-    def x(self) -> float:
-        return self._axis.value
-
-    def update(self, t: float, x: float | None) -> float:
-        return x_to_tone(self._axis.update(t, x))
 
 
 # --- Tom pela pinça (spec 007) ------------------------------------------------

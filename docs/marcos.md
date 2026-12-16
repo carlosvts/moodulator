@@ -16,7 +16,7 @@ Depois do marco 6: recursos extras de mixagem (ver `escopo_mvp.md`).
 
 | Pós-6 | Feature | Estado |
 |---|---|---|
-| 006 | Filtro de timbre (`specs/006-tone-filter`, D-43): `set_tone`/`set_resonance`, Python e demo (eixo horizontal) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok; pendente: demo ao vivo no Fedora (T034) |
+| 006 | Filtro de timbre (`specs/006-tone-filter`, D-43): `set_tone`/`set_resonance`, Python e demo (eixo horizontal, retirado da demo em 2026-12-16, D-49) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok; pendente: demo ao vivo no Fedora (T034) |
 | 007 | Pitch shift (`specs/007-pitch-shift`, D-44): `set_pitch(ratio)` 0,5..2,0, reamostrador próprio, velocidade vence no conflito, Python e demo (pinça) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok; pendente: demo ao vivo no Fedora com calibração da pinça (T034) |
 | 008 | Reverb (`specs/008-reverb`, D-45): `set_reverb(0..1)`, FDN própria, cauda (pausa congela, seek apaga, fim soa até sumir), Python e demo (segunda mão) | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok (T031); pendente: demo ao vivo no Fedora com duas mãos (T033) |
 | 009 | Limitador e compressor (`specs/009-limiter-compressor`, D-46): limitador sempre ligado (lookahead 2 ms, teto `min(1, max_volume)`), `set_compression(0..1)`, Python e tecla `c` na demo | **Implementado** (2026-12-15; testes e exemplos ok no WSL); escuta ok (T028); pendente: demo ao vivo no Fedora (T030) |
