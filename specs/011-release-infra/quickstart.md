@@ -45,4 +45,5 @@ GitHub, 2026-12-15:
   - Rerun do job `release` com a Release já existente: "a release with the same tag name already exists", nada sobrescrito.
 - **SC-005 (estimativa)**: a API de cobrança precisa do escopo `user` no `gh` (não pedi). Pela duração dos jobs (cobrança por job, arredondada para cima): checagem de PR/main ≈ 4 min cobrados (2 jobs de ~1–2 min); lançamento ≈ 20 min (2 do CI + 2 builds de ~2,5 + 2 verificações de ~0,5 + publicação, cada um arredondado). Mês típico: 60 × 4 + 2 × 20 ≈ **280 min ≈ 14 %** da cota Free (2.000), folga ~86 % (meta ≥ 30 %). O valor real fica em Settings → Billing.
 - Merge do PR #1 em `main` (a442673): CI do `main` verde.
-- Pendente: 3 (instalação limpa com som, Carlos) e 4 (lançar 0.1.0).
+- **4. Lançar 0.1.0** (2026-12-16): Release e tag `v0.1.0-rc.1` apagadas; tag `v0.1.0` em `23a77db` → Release em **4,5 min** (run 49854533957), com `moodulator-0.1.0-cp310-abi3-manylinux_2_28_x86_64.whl` e `..._aarch64.whl`, todos os jobs verdes. Feito pelo Claude seguindo o `docs/lancamento.md` (sem passos fora do doc); SC-006 "o Carlos lança sozinho" fica para o próximo lançamento.
+- Pendente: 3 (o Carlos instalar a wheel da Release fora do venv de desenvolvimento e ouvir).
