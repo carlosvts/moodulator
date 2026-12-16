@@ -2,6 +2,12 @@
 name = "moodulator"
 version.workspace = true
 edition = "2024"
+license.workspace = true
+repository.workspace = true
+description = "Real-time music modulation for human-robot interaction: time-stretch, BPM (with automatic detection), pitch, tone, reverb, compression and a peak limiter"
+readme = "README.md"
+keywords = ["audio", "music", "hri", "time-stretch", "bpm"]
+categories = ["multimedia::audio"]
 
 [dependencies]
 cpal = "0.18.2"
@@ -24,3 +30,6 @@ opt-level = 3
 # Para lançar, suba este número e crie a tag vX.Y.Z igual (docs/lancamento.md).
 [workspace.package]
 version = "0.1.0"
+# Licença MIT (D-53): LICENSE na raiz; cópia idêntica em moodulator-py/ (vai na wheel).
+license = "MIT"
+repository = "https://github.com/carlosvts/moodulator"

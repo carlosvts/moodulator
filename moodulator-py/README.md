@@ -4,9 +4,9 @@ Toque uma música e mude a velocidade (sem mudar o tom), o volume e a posição 
 
 > Linux x86_64 e aarch64 (ARM 64 bits, ex.: Raspberry Pi 4/5, Jetson), Python ≥ 3.10.
 
-## Instalar a partir da Release (sem Rust)
+## Instalar
 
-Cada versão tem uma página em **Releases** no GitHub com dois arquivos `.whl`. O repositório é privado: você precisa ter acesso a ele.
+Linux x86_64 ou aarch64 com Python ≥ 3.10; não precisa de Rust.
 
 1. A biblioteca de áudio do sistema (ALSA). Quase todo Linux com som já tem:
 
@@ -15,19 +15,15 @@ Cada versão tem uma página em **Releases** no GitHub com dois arquivos `.whl`.
    sudo dnf install alsa-lib        # Fedora
    ```
 
-2. Baixe a wheel da sua máquina (`uname -m` diz `x86_64` ou `aarch64`), pela página da Release ou com o [`gh`](https://cli.github.com) autenticado:
-
-   ```sh
-   gh release download v0.1.0 -R carlosvts/moodulator -p "*$(uname -m)*"
-   ```
-
-3. Instale num ambiente virtual e teste:
+2. Instale do PyPI num ambiente virtual e teste:
 
    ```sh
    python3 -m venv .venv && . .venv/bin/activate
-   pip install moodulator-*.whl
+   pip install moodulator
    python -c "import moodulator; print('ok', moodulator.SPEED_MAX)"
    ```
+
+   As mesmas wheels estão em cada [Release](https://github.com/carlosvts/moodulator/releases) do GitHub: baixe a da sua máquina (`uname -m` diz `x86_64` ou `aarch64`) e rode `pip install moodulator-*.whl`. A 0.1.0 só existe na Release.
 
 Se o `import` disser que *o moodulator precisa da biblioteca de áudio ALSA do sistema*, falta o passo 1. Para a demo da mão, veja `demo/README.md` (precisa também do repositório clonado).
 

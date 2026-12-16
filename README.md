@@ -35,16 +35,23 @@ The core does audio only. Deciding *what* to do (reacting to a face, a hand, a r
 - **Python bindings** (PyO3 + maturin): `import moodulator`, same API as Rust, with typed exceptions and stubs for autocompletion.
 - **Hand demo**: raise or lower your hand to change the parameter picked on the keyboard (speed, pitch, tone or reverb); keys 1/2/3 apply a mood on top (OpenCV + MediaPipe, see [`demo/`](demo/)).
 
-Linux only for now (x86_64), via ALSA/PulseAudio/PipeWire.
+Linux only for now (x86_64 and aarch64), via ALSA/PulseAudio/PipeWire.
 
 ## Quick start (Python)
 
-**Without Rust:** download the wheel for your machine (`x86_64` or `aarch64`) from the latest GitHub Release and `pip install` it; you only need Python ≥ 3.10 and the system ALSA library. Step by step (in Portuguese): [`moodulator-py/README.md`](moodulator-py/README.md#instalar-a-partir-da-release-sem-rust).
+**Install** (Linux x86_64 or aarch64, Python ≥ 3.10, no Rust needed):
+
+```sh
+sudo apt install libasound2        # system ALSA library (Fedora: sudo dnf install alsa-lib)
+pip install moodulator
+```
+
+The same wheels are attached to each [GitHub Release](https://github.com/carlosvts/moodulator/releases). Step by step (in Portuguese): [`moodulator-py/README.md`](moodulator-py/README.md#instalar).
 
 **From source**, you need Rust, Python ≥ 3.10 and the ALSA headers (`libasound2-dev` on Ubuntu/Debian, `alsa-lib-devel` on Fedora).
 
 ```sh
-git clone git@github.com:carlosvts/moodulator.git && cd moodulator
+git clone --recursive https://github.com/carlosvts/moodulator.git && cd moodulator
 python3 -m venv .venv && . .venv/bin/activate
 pip install "maturin>=1.16,<2"
 maturin develop --release -m moodulator-py/Cargo.toml
@@ -143,6 +150,10 @@ cargo fmt --all --check && cargo clippy --all-targets && cargo test
 pytest moodulator-py/tests demo/tests
 ```
 
-CI runs the same checks on every push to `main` and on every pull request; a `vX.Y.Z` tag builds and verifies the Linux wheels and publishes a GitHub Release. How to cut a release: [`docs/lancamento.md`](docs/lancamento.md).
+CI runs the same checks on every push to `main` and on every pull request; a `vX.Y.Z` tag builds and verifies the Linux wheels, publishes a GitHub Release and uploads the same wheels to [PyPI](https://pypi.org/project/moodulator/). How to cut a release: [`docs/lancamento.md`](docs/lancamento.md).
 
 Built with [cpal](https://github.com/RustAudio/cpal), [symphonia](https://github.com/pdeljanov/Symphonia), [PyO3](https://pyo3.rs) and [maturin](https://www.maturin.rs). Logo font: [Fredoka](https://github.com/hafontia/Fredoka-One) (SIL OFL 1.1), converted to outlines.
+
+## License
+
+MIT © 2026 Carlos Vinícius. You may use, modify and redistribute moodulator, including in other projects, as long as you keep the copyright notice and the license text. See [`LICENSE`](LICENSE).

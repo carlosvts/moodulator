@@ -11,7 +11,27 @@ Spec `specs/011-release-infra`, decisão D-48. A versão segue SemVer 0.x: em 0.
   3. `build`: wheels `manylinux_2_28` para x86_64 e aarch64 (runner ARM nativo).
   4. `verify`: cada wheel é instalada num Python 3.10 e 3.13 limpos e roda o `ci/smoke.py`; sem a ALSA, o import tem de dar a dica de instalação.
   5. `release`: cria a Release com notas geradas a partir dos commits/PRs e as duas wheels anexadas.
-- Tudo ou nada: se qualquer passo falhar, **nenhuma** Release é criada.
+  6. `pypi` (spec 013, D-53): publica as **mesmas** wheels no [PyPI](https://pypi.org/project/moodulator/), por trusted publishing (sem token guardado). Só para tags sem sufixo: `vX.Y.Z-rc.N` fica só na Release do GitHub, como pré-release.
+- Tudo ou nada: se qualquer passo até o 5 falhar, **nenhuma** Release é criada e nada vai ao PyPI.
+- Se **só** o `pypi` falhar (PyPI fora do ar, publicador mal configurado), a Release já vale: corrija e use **Re-run failed jobs** na página do workflow; não refaça a tag.
+- Uma versão publicada no PyPI **não pode ser substituída** nem reenviada (só marcada como *yanked*). Para corrigir, suba a versão (0.2.0 → 0.2.1).
+
+## Configuração única do PyPI (Carlos)
+
+Feita uma vez, na conta do Carlos no [pypi.org](https://pypi.org); o agente não cria contas nem digita credenciais.
+
+1. Conferir que o nome `moodulator` está livre (`https://pypi.org/project/moodulator/` dá 404).
+2. *Your account → Publishing → Add a new pending publisher → GitHub*:
+
+   | Campo | Valor |
+   |---|---|
+   | PyPI Project Name | `moodulator` |
+   | Owner | `carlosvts` |
+   | Repository name | `moodulator` |
+   | Workflow name | `release.yml` |
+   | Environment name | `pypi` |
+
+3. O primeiro lançamento cria o projeto no PyPI. Opcional: em *Settings → Environments → pypi* no GitHub, exigir aprovação manual antes de publicar.
 
 ## Passo a passo
 
@@ -68,4 +88,4 @@ Versão `0.2.0-rc.1` no `Cargo.toml` e tag `v0.2.0-rc.1`: sai uma Release marcad
 
 ## Minutos do CI
 
-O repositório é privado, então o Actions consome a cota mensal da conta (GitHub Free: 2.000 min/mês; x86_64 e ARM contam igual). Estimativa: ~10 min por push (dois jobs em paralelo), ~35 min por lançamento. Uso atual: **Settings → Billing → Usage**.
+Com o repositório público, os minutos do Actions em runners padrão (x86_64 e ARM) são gratuitos. Enquanto era privado, contavam na cota da conta (GitHub Free: 2.000 min/mês; ~10 min por push, ~35 min por lançamento). Uso: **Settings → Billing → Usage**.

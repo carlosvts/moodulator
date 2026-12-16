@@ -12,6 +12,19 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 
 case "$mode" in
   with-alsa)
+    # 013 (SC-002): a licença MIT vai dentro da wheel.
+    python3 - "$root"/dist/*.whl <<'PY'
+import sys, zipfile
+for whl in sys.argv[1:]:
+    z = zipfile.ZipFile(whl)
+    names = z.namelist()
+    lic = [n for n in names if n.endswith(".dist-info/licenses/LICENSE")]
+    assert lic, f"{whl}: falta dist-info/licenses/LICENSE"
+    meta = z.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode()
+    assert "License-Expression: MIT" in meta, f"{whl}: METADATA sem License-Expression: MIT"
+    assert "Carlos Vin" in z.read(lic[0]).decode(), f"{whl}: LICENSE sem o aviso de copyright"
+    print(f"ok  licença MIT dentro de {whl.rsplit('/', 1)[-1]}")
+PY
     script='
       apt-get update -qq && apt-get install -y -qq --no-install-recommends libasound2 >/dev/null
       pip install -q --disable-pip-version-check dist/*.whl

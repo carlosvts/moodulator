@@ -137,3 +137,12 @@ def test_other_import_errors_pass_through():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     ).stdout
     assert out.startswith("outra coisa quebrou"), out
+
+
+def test_license_files_match():
+    """013: o LICENSE do pacote (vai na wheel) é cópia exata do da raiz."""
+    pkg = Path(__file__).resolve().parents[1] / "LICENSE"
+    root = Path(__file__).resolve().parents[2] / "LICENSE"
+    assert pkg.read_bytes() == root.read_bytes()
+    text = root.read_text(encoding="utf-8")
+    assert "MIT License" in text and "Carlos Vinícius" in text

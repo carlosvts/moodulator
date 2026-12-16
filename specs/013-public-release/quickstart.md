@@ -46,4 +46,15 @@ Repetir em aarch64 (máquina ARM ou `--platform linux/arm64`). Esperado: menos d
 
 ## Resultado
 
-(preencher na implementação)
+### Antes de abrir (2026-12-16, WSL)
+
+- `cmp LICENSE moodulator-py/LICENSE`: idênticos; `cargo metadata`: `"license":"MIT"` nos 2 crates.
+- Wheel local (maturin 1.16.0): `dist-info/licenses/LICENSE` presente; METADATA com `License-Expression: MIT`, `License-File: LICENSE`, `Author: Carlos Vinícius` (sem e-mail), 3 `Project-URL`, descrição longa = `README-pypi.md`. A checagem nova do `ci/verify-wheel.sh` passa nessa wheel.
+- `cargo fmt --check`, clippy `-D warnings` (2 crates): ok. `cargo test`: 108 passed, 7 ignored. `pytest` (binding + demo): 119 passed. `ci/smoke.py`: ok.
+- Submódulo por HTTPS: `git ls-remote` sem credenciais responde.
+- Segredos (FR-011): nenhum arquivo `.env`/`.pem`/chave rastreado; o `git grep` de padrões de token só acha os próprios comandos de busca nas specs; `.claude/` rastreado = só `skills/`.
+- `git diff -- src/`: vazio (SAFE-001).
+
+### Pendente
+
+- T013 push + CI no `main` (aprovação), T014 abrir (aprovação), T015 clone anônimo, T016 PyPI (Carlos), T017–T022 lançamento 0.2.0 e verificações, T023–T025 fechamento.

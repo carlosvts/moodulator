@@ -3,6 +3,8 @@ name = "moodulator-py"
 version.workspace = true
 edition = "2024"
 publish = false
+license.workspace = true
+repository.workspace = true
 description = "Python bindings for moodulator (PyO3)"
 
 # O nome da lib Rust não pode ser "moodulator" (colidiria com o crate do core);

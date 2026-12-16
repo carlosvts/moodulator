@@ -4,9 +4,29 @@ build-backend = "maturin"
 
 [project]
 name = "moodulator"
-description = "Real-time audio modulation (speed/BPM, volume, transport) for HRI, written in Rust"
+description = "Real-time music modulation for human-robot interaction: speed/BPM (with automatic detection), pitch, tone, reverb, compression, written in Rust"
+readme = "README-pypi.md"
 requires-python = ">=3.10"
 dynamic = ["version"]
+# Licença MIT (D-53), expressão SPDX (PEP 639): sem classificador de licença.
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Carlos Vinícius" }]
+keywords = ["audio", "music", "hri", "robotics", "time-stretch", "bpm", "real-time"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Multimedia :: Sound/Audio",
+]
+
+[project.urls]
+Repository = "https://github.com/carlosvts/moodulator"
+Issues = "https://github.com/carlosvts/moodulator/issues"
+Changelog = "https://github.com/carlosvts/moodulator/releases"
 
 [tool.maturin]
 module-name = "moodulator._core"

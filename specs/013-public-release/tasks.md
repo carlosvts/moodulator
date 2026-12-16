@@ -16,12 +16,12 @@ description: "Task list for 013-public-release"
 
 ## Phase 1: Setup
 
-- [ ] T001 Criar `LICENSE` na raiz com o texto MIT padrão e "Copyright (c) 2026 Carlos Vinícius", e a cópia idêntica `moodulator-py/LICENSE`.
+- [X] T001 Criar `LICENSE` na raiz com o texto MIT padrão e "Copyright (c) 2026 Carlos Vinícius", e a cópia idêntica `moodulator-py/LICENSE`.
   - Tags: [HRI:CTRL-002]
 
 ## Phase 2: Foundational
 
-- [ ] T002 Em `Cargo.toml` (raiz):
+- [X] T002 Em `Cargo.toml` (raiz):
   - `[workspace.package]`: acrescentar `license = "MIT"` e `repository = "https://github.com/carlosvts/moodulator"`;
   - `[package]` do core: `license.workspace = true`, `repository.workspace = true`, `description` atual (efeitos + detecção de BPM, HRI), `readme = "README.md"`, `keywords = ["audio", "music", "hri", "time-stretch", "bpm"]`, `categories = ["multimedia::audio"]`.
   - Em `moodulator-py/Cargo.toml`: `license.workspace = true`, `repository.workspace = true`; `publish = false` continua.
@@ -32,7 +32,7 @@ description: "Task list for 013-public-release"
 **Goal**: licença no repositório, nos metadados e dentro de cada wheel.
 **Independent test**: `cmp` dos dois `LICENSE` + wheel local com `License-Expression: MIT` e `licenses/LICENSE`.
 
-- [ ] T003 [US2] Em `moodulator-py/pyproject.toml` (`[project]`):
+- [X] T003 [US2] Em `moodulator-py/pyproject.toml` (`[project]`):
   - `description` atual;
   - `readme = "README-pypi.md"`;
   - `license = "MIT"`, `license-files = ["LICENSE"]`;
@@ -42,13 +42,13 @@ description: "Task list for 013-public-release"
   - `[project.urls]`: `Repository`, `Issues`, `Changelog` (Releases).
   - Se o `maturin build` recusar `license-files`, subir `requires` do build para a versão mínima que aceita e registrar no research.
   - Tags: [HRI:CTRL-002] [HRI:PRIV-002]
-- [ ] T004 [P] [US2] Em `moodulator-py/tests/test_api.py`, teste `test_license_files_match`: `LICENSE` da raiz == `moodulator-py/LICENSE` (bytes) e o texto contém "MIT License" e "Carlos Vinícius".
+- [X] T004 [P] [US2] Em `moodulator-py/tests/test_api.py`, teste `test_license_files_match`: `LICENSE` da raiz == `moodulator-py/LICENSE` (bytes) e o texto contém "MIT License" e "Carlos Vinícius".
   - Tags: [HRI:CTRL-002]
-- [ ] T005 [US2] Em `ci/verify-wheel.sh` (modo `with-alsa`), antes de instalar, conferir dentro da wheel com `python -m zipfile -l` e `unzip -p`, falhando com mensagem clara se faltar:
+- [X] T005 [US2] Em `ci/verify-wheel.sh` (modo `with-alsa`), antes de instalar, conferir dentro da wheel com `python -m zipfile -l` e `unzip -p`, falhando com mensagem clara se faltar:
   - existe `*.dist-info/licenses/LICENSE`;
   - o `METADATA` tem `License-Expression: MIT`.
   - Tags: [HRI:SAFE-002]
-- [ ] T006 [US2] No `README.md` (raiz), criar a seção "License":
+- [X] T006 [US2] No `README.md` (raiz), criar a seção "License":
   - MIT, © 2026 Carlos Vinícius;
   - redistribuições mantêm o aviso;
   - link para `LICENSE`.
@@ -58,14 +58,14 @@ description: "Task list for 013-public-release"
 **Goal**: `pip install moodulator` publicado pelo CI na tag final.
 **Independent test**: depois do lançamento (T017/T018), instalação limpa.
 
-- [ ] T007 [US1] Criar `moodulator-py/README-pypi.md`, em inglês, com links absolutos para o GitHub e sem imagens relativas:
+- [X] T007 [US1] Criar `moodulator-py/README-pypi.md`, em inglês, com links absolutos para o GitHub e sem imagens relativas:
   - o que é;
   - requisitos (Linux x86_64/aarch64, Python ≥ 3.10, `libasound2`/`alsa-lib`);
   - `pip install moodulator`;
   - exemplo mínimo: open, play, `set_speed`, `set_bpm` com BPM automático;
   - link para o repositório e a documentação;
   - licença MIT.
-- [ ] T008 [US1] Em `.github/workflows/release.yml`, criar o job `pypi` conforme `contracts/distribution.md`:
+- [X] T008 [US1] Em `.github/workflows/release.yml`, criar o job `pypi` conforme `contracts/distribution.md`:
   - `needs: release`;
   - `if: ${{ !contains(github.ref_name, '-') }}`;
   - `environment: { name: pypi, url: https://pypi.org/p/moodulator }`;
@@ -74,11 +74,11 @@ description: "Task list for 013-public-release"
   - `pypa/gh-action-pypi-publish@release/v1`.
   - Atualizar o comentário do topo: publica também no PyPI; rc só na Release.
   - Tags: [HRI:SAFE-002] [HRI:FAIL-002] [HRI:FAIL-003] [HRI:CTRL-001]
-- [ ] T009 [P] [US1] Instalação:
+- [X] T009 [P] [US1] Instalação:
   - `README.md` (raiz): "Quick start (Python)" passa a começar por `pip install moodulator` (requisitos: Python ≥ 3.10 e ALSA do sistema), com a wheel da Release como alternativa e o build do código para desenvolvimento.
   - `moodulator-py/README.md`: mesma ordem, em português.
   - Tags: [HRI:FAIL-001]
-- [ ] T010 [P] [US1] Em `docs/lancamento.md`:
+- [X] T010 [P] [US1] Em `docs/lancamento.md`:
   - passo 6 "PyPI" no "O que acontece sozinho";
   - seção "Configuração única do PyPI (Carlos)": nome livre + pending publisher, com os valores de `data-model.md`;
   - "se só o PyPI falhar → Re-run failed jobs";
@@ -91,9 +91,9 @@ description: "Task list for 013-public-release"
 **Goal**: clone anônimo com submódulos funciona; o repositório fica público com aprovação.
 **Independent test**: `git clone --recursive` por HTTPS sem credenciais + `cargo test`.
 
-- [ ] T011 [US3] Em `.gitmodules`, mudar a URL do `speckit-hri` para `https://github.com/carlosvts/speckit-hri.git` e rodar `git submodule sync`.
+- [X] T011 [US3] Em `.gitmodules`, mudar a URL do `speckit-hri` para `https://github.com/carlosvts/speckit-hri.git` e rodar `git submodule sync`.
   - Conferir com `git ls-remote https://github.com/carlosvts/speckit-hri.git`, sem credenciais.
-- [ ] T012 [US3] Revisão de segredos (FR-011):
+- [X] T012 [US3] Revisão de segredos (FR-011):
   - `git ls-files | grep -E '\.env|\.pem|id_rsa|credentials'`;
   - `git grep -nE 'ghp_|github_pat_|pypi-AgE|AKIA|BEGIN (RSA|OPENSSH) PRIVATE'`;
   - conferir `.claude/` rastreado (só skills).

@@ -1,6 +1,8 @@
-# Lançamento (spec 011, D-48): a tag vX.Y.Z gera as wheels Linux x86_64 e aarch64,
-# verifica cada uma num Python limpo e cria a Release privada com notas.
-# Tudo ou nada: qualquer falha antes do último job impede a publicação.
+# Lançamento (spec 011, D-48; spec 013, D-53): a tag vX.Y.Z gera as wheels Linux
+# x86_64 e aarch64, verifica cada uma num Python limpo, cria a Release com notas e
+# publica as MESMAS wheels no PyPI (trusted publishing, sem token guardado).
+# Tags com sufixo (ex.: v0.2.0-rc.1) viram pré-release e NÃO vão ao PyPI.
+# Tudo ou nada até a Release; se só o PyPI falhar, "Re-run failed jobs" repete só ele.
 # Passo a passo: docs/lancamento.md.
 name: Release
 
@@ -119,3 +121,24 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) extra="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/*.whl \
             --title "$GITHUB_REF_NAME" --generate-notes --verify-tag $extra
+
+  pypi:
+    name: Publicar no PyPI
+    needs: release
+    # rc e outras tags com sufixo ficam só na Release do GitHub (D-53).
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi          # tem de bater com o publicador confiável cadastrado no PyPI
+      url: https://pypi.org/p/moodulator
+    permissions:
+      id-token: write     # só este job pede o token OIDC de curta duração
+    steps:
+      # As wheels que o job verify testou (SAFE-002); sem sdist (sem compilar no pip).
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
